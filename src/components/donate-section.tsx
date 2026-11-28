@@ -1,11 +1,12 @@
 import Image from "next/image"
 import Link from "next/link"
-import { CreditCard } from "lucide-react"
+import { CreditCard, HeartHandshake } from "lucide-react"
 
 import { BankTransferDetails } from "@/components/bank-transfer-details"
 import { Button } from "@/components/ui/button"
 
 const STRIPE_DONATION_URL = "https://buy.stripe.com/7sIdSnbxz7AE1bi28m"
+const GIVETH_PROJECT_URL = "https://www.giveth.io/project/commons-hub-brussels"
 
 export function DonateSection() {
   return (
@@ -79,6 +80,26 @@ export function DonateSection() {
               />
               <BankTransferDetails />
             </div>
+          </div>
+
+          <div className="bg-card p-8 rounded-lg border border-border flex flex-col items-center text-center">
+            <h2 className="text-2xl font-bold text-foreground mb-3">Giveth</h2>
+            <p className="text-muted-foreground mb-6 max-w-2xl">
+              Commons Hub Brussels is a community-governed space in the heart of
+              Brussels. We&apos;re on Giveth because we believe funding the
+              commons should be as transparent as the commons themselves.
+              Support our work and help us keep the doors open for everyone.
+            </p>
+            <Button asChild size="lg">
+              <a
+                href={GIVETH_PROJECT_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <HeartHandshake className="w-5 h-5" />
+                Donate on Giveth
+              </a>
+            </Button>
           </div>
         </div>
       </section>
