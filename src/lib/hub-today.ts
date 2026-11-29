@@ -14,12 +14,12 @@ import settings from "@/settings/settings.json"
 import { readTierJson } from "./dataset"
 import { lookupMember } from "./day-data"
 import { loadDoorVisitors } from "./door-today"
-import { dayKey } from "./events-board-format"
+import { brusselsMs, dayKey } from "./events-board-format"
 import { checkInsOn } from "./hub-checkins"
 import { loadTasks, TASKLIST_URL } from "./hub-tasklist"
 import { andList, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
 import { REWARD_PER_HOUR } from "./shifts-service"
-import { SHIFT_LEAD_MINUTES, shiftFor, START_STEP, uncovered, type TabletBooking, type TabletDay } from "./tablet"
+import { minutesOf, SHIFT_LEAD_MINUTES, shiftFor, START_STEP, uncovered, type TabletBooking, type TabletDay } from "./tablet"
 import { loadTablet, readIntro } from "./tablet-data"
 
 const TZ = "Europe/Brussels"
@@ -49,10 +49,26 @@ export function shiftFrom(w: { startMs: number; endMs: number }, now = Date.now(
   return shiftFor({ startMs: next + SHIFT_LEAD_MINUTES * 60_000, endMs: Math.max(w.endMs, next + 3_600_000) })
 }
 
+/**
+ * The part of a booking still needing a steward, from now on (null when
+ * someone covers it to the end, or it is over). It is shown from when it
+ * really started: the end of the last shift before now, or the booking's start.
+ */
+export function stillUncovered(b: { startMs: number; endMs: number }, shifts: Array<{ startMs: number; endMs: number }>, now = Date.now()): { startMs: number; endMs: number } | null {
+  if (b.endMs <= now) return null
+  const from = Math.max(b.startMs, now)
+  const gap = uncovered({ startMs: from, endMs: b.endMs }, shifts)
+  if (!gap) return null
+  if (gap.startMs > from) return gap
+  const lastEnd = shifts.filter((s) => s.endMs <= from && s.endMs > b.startMs).reduce((m, s) => Math.max(m, s.endMs), b.startMs)
+  return { startMs: Math.min(lastEnd, gap.startMs), endMs: gap.endMs }
+}
+
 /** A booking as the hub screen shows it, with who stewards it. */
 export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): HubEvent {
   const during = day.shifts.filter((s) => s.startMs < b.endMs && s.endMs > b.startMs)
-  const shift = shiftFrom(uncovered(b, day.shifts) ?? b, now)
+  const open = b.cancelled ? null : stillUncovered(b, day.shifts, now)
+  const shift = shiftFrom(open ?? b, now)
   return {
     id: b.id,
     title: b.title,
@@ -60,7 +76,7 @@ export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): Hub
     startMs: b.startMs,
     endMs: b.endMs,
     booking: b.rooms.length > 0,
-    needsSteward: !b.cancelled && uncovered(b, day.shifts) !== null,
+    needsSteward: open !== null,
     ...(b.cancelled ? { cancelled: true } : {}),
     stewards: [...new Set(during.flatMap((s) => s.people.map((p) => p.name)))],
     shift: { day: day.day, ...shift },
@@ -68,15 +84,21 @@ export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): Hub
   }
 }
 
+/** Joining a shift under way: from the next half hour to its end (one to four hours), or null when too little is left. */
+export function joinFrom(endMs: number, day: string, now = Date.now()): { day: string; start: number; hours: number } | null {
+  const next = Math.ceil(now / (START_STEP * 60_000)) * START_STEP * 60_000
+  const hours = Math.min(4, Math.round((endMs - next) / 3_600_000))
+  if (hours < 1) return null
+  return { day, start: minutesOf(next), hours }
+}
+
 /** The parts of today that need a steward and have none, merged when they touch. */
 export function gapsOf(day: TabletDay, now = Date.now()): HubGap[] {
   const out: HubGap[] = []
   for (const b of day.bookings) {
     if (b.cancelled) continue
-    const found = uncovered(b, day.shifts)
-    if (!found || found.endMs <= now) continue
-    // What is left of it: a stretch that began this morning needs someone from now on.
-    const gap = { startMs: Math.max(found.startMs, now), endMs: found.endMs }
+    const gap = stillUncovered(b, day.shifts, now)
+    if (!gap) continue
     const last = out.at(-1)
     if (last && gap.startMs <= last.endMs) {
       last.endMs = Math.max(last.endMs, gap.endMs)
@@ -136,7 +158,8 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
   const day = dayKey(now.getTime())
   const tier = opts.trusted ? "members" : "public"
   const [tablet, visitors, tasks] = await Promise.all([
-    loadTablet(0, now.getTime(), tier),
+    // From midnight: today's finished shifts and events stay (who stewarded this morning).
+    loadTablet(0, brusselsMs(day, "00:00"), tier),
     visitorsToday(day, now, opts.trusted),
     loadTasks().then(
       (t) => ({ ok: true as const, t }),
@@ -145,9 +168,14 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
   ])
   const today = tablet.days.find((d) => d.day === day) ?? { day, bookings: [], shifts: [] }
   const shifts: HubShift[] = today.shifts.map((s) => ({ startMs: s.startMs, endMs: s.endMs, people: s.people.map((p) => ({ name: p.name, avatar: p.avatar ?? null, ...(/^\d{5,25}$/.test(p.id) ? { discordId: p.id } : {}) })) }))
+  const t = now.getTime()
+  const current = today.shifts.filter((s) => s.startMs <= t && s.endMs > t)
+  const joinShift = current.length ? joinFrom(Math.max(...current.map((s) => s.endMs)), day, t) : null
   return {
     day,
     now: now.getTime(),
+    ...(joinShift ? { joinShift: { ...joinShift, names: [...new Set(current.flatMap((s) => s.people.map((p) => p.name)))] } } : {}),
+    startShift: { day, ...shiftFrom({ startMs: t, endMs: t + 3 * 3_600_000 }, t), hours: 3 },
     trusted: opts.trusted,
     ...(opts.me ? { me: opts.me } : {}),
     visitors: opts.trusted ? visitors : [],

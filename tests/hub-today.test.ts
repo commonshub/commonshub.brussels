@@ -14,7 +14,7 @@ jest.mock("@/lib/shifts-service", () => ({ REWARD_PER_HOUR: 1 }))
 import type { TabletBooking, TabletDay } from "@/lib/tablet"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { brusselsMs } = require("@/lib/events-board-format") as typeof import("@/lib/events-board-format")
-const { gapsOf, shiftFrom, toEvent } = require("@/lib/hub-today") as typeof import("@/lib/hub-today")
+const { gapsOf, joinFrom, shiftFrom, stillUncovered, toEvent } = require("@/lib/hub-today") as typeof import("@/lib/hub-today")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const day = "2026-11-27"
@@ -43,11 +43,27 @@ describe("Today at the Commons Hub: what needs a steward", () => {
     expect(gaps[0]).toMatchObject({ startMs: at("16:00"), endMs: at("21:00"), why: "Rental at 16:00" })
   })
 
-  test("once a stretch has begun, what is left of it, from the next half hour", () => {
+  test("once a stretch has begun, it shows from its real start; the shift offered starts at the next half hour", () => {
     const [gap] = gapsOf(d, at("17:10"))
-    expect(gap).toMatchObject({ startMs: at("17:10"), endMs: at("21:00") })
+    expect(gap).toMatchObject({ startMs: at("16:00"), endMs: at("21:00") })
     expect(gap.shift).toMatchObject({ start: 17 * 60 + 30, hours: 4 })
     expect(gapsOf(d, at("21:30"))).toHaveLength(0)
     expect(shiftFrom({ startMs: at("16:00"), endMs: at("19:00") }, at("08:00"))).toEqual({ start: 15 * 60 + 30, hours: 4 })
+  })
+
+  test("this afternoon, after Miriam's and Jana's shifts: the gap since Jana left, a shift from the next half hour", () => {
+    const vision = booking("Strategic Foresight Vision", "09:00", "18:00", { rooms: ["Ostrom Room"] })
+    const day2: TabletDay = { day, bookings: [vision], shifts: [shift("09:00", "12:00", "Miriam"), shift("12:00", "15:00", "Jana")] }
+    const now = at("15:53")
+    expect(stillUncovered(vision, day2.shifts, now)).toEqual({ startMs: at("15:00"), endMs: at("18:00") })
+    const [gap] = gapsOf(day2, now)
+    expect(gap).toMatchObject({ startMs: at("15:00"), endMs: at("18:00"), shift: { start: 16 * 60, hours: 2 } })
+    expect(toEvent(vision, day2, now)).toMatchObject({ needsSteward: true, stewards: ["Miriam", "Jana"] })
+    expect(toEvent(vision, day2, at("18:30")).needsSteward).toBe(false)
+  })
+
+  test("joining a shift under way: from the next half hour to its end", () => {
+    expect(joinFrom(at("18:00"), day, at("15:53"))).toEqual({ day, start: 16 * 60, hours: 2 })
+    expect(joinFrom(at("16:15"), day, at("15:53"))).toBeNull()
   })
 })
