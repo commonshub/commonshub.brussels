@@ -111,6 +111,16 @@ export function gapsOf(day: TabletDay, now = Date.now()): HubGap[] {
   return out
 }
 
+/** Discord members looked up, for an hour (the tablet asks every twenty seconds). */
+const members = new Map<string, { at: number; m: Awaited<ReturnType<typeof lookupMember>> }>()
+async function member(id: string) {
+  const hit = members.get(id)
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.m
+  const m = await lookupMember(id).catch(() => null)
+  members.set(id, { at: Date.now(), m })
+  return m
+}
+
 /** Today's visitors: the door's, then who checked in on the tablet; each person once, at their first arrival. */
 async function visitorsToday(day: string, now: Date, withIntros: boolean): Promise<HubVisitor[]> {
   const [door, checkIns] = await Promise.all([loadDoorVisitors(undefined, now).catch(() => []), checkInsOn(day).catch(() => [])])
@@ -134,14 +144,12 @@ async function visitorsToday(day: string, now: Date, withIntros: boolean): Promi
       const c = people.get(v.discordId)
       let username = c?.profile?.username ?? c?.username
       v.name = c?.displayName || v.name
-      v.avatar = v.avatar || c?.avatar || null
-      if (!v.avatar || !username) {
-        const m = await lookupMember(v.discordId).catch(() => null)
-        if (m) {
-          v.avatar ||= m.avatar ?? null
-          username ||= m.username
-          if (!c) v.name = m.name || v.name
-        }
+      // Their Discord avatar as it is now (the door's page and the community list can lag behind a change).
+      const m = await member(v.discordId)
+      v.avatar = m?.avatar || v.avatar || c?.avatar || null
+      if (m) {
+        username ||= m.username
+        if (!c) v.name = m.name || v.name
       }
       v.profileUrl ||= `/members/${encodeURIComponent(c?.profile?.username ?? c?.username ?? v.discordId)}`
       if (withIntros) {
