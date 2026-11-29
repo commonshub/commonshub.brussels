@@ -63,7 +63,7 @@ interface Contributor {
   contributionCount?: number
 }
 
-function readIntro(username: string | undefined): string | undefined {
+export function readIntro(username: string | undefined): string | undefined {
   if (!username || !/^[\w.-]+$/.test(username)) return undefined
   try {
     const file = path.join(tierDir("members"), "profiles", `${username}.json`)

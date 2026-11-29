@@ -2,13 +2,15 @@
  * @jest-environment node
  */
 import { describe, expect, test } from "@jest/globals";
-import { GET } from "@/app/today/route";
+import { todayPath } from "@/lib/today-path";
 
 describe("/today", () => {
-  test("redirects to today's day page in Brussels time, with a relative Location", () => {
-    const res = GET();
-    expect(res.status).toBe(302);
+  test("for anyone not signed in as a member, today's day page in Brussels time", () => {
     const expected = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    expect(res.headers.get("location")).toBe("/" + expected.replaceAll("-", "/"));
+    expect(todayPath()).toBe("/" + expected.replaceAll("-", "/"));
+  });
+
+  test("just before midnight UTC it is already tomorrow in Brussels", () => {
+    expect(todayPath(new Date("2026-11-27T23:30:00Z"))).toBe("/2026/11/28");
   });
 });

@@ -1,0 +1,125 @@
+/**
+ * What the "Today at the Commons Hub" screen (/tablet on the hub's tablet,
+ * /today for a signed-in member) reads and sends. Shared by the server
+ * (lib/hub-today.ts, /api/hub/*) and the page (components/hub/hub-home.tsx),
+ * so nothing here may import server code.
+ */
+
+/**
+ * Someone at the hub, as the tablet names them: a member of the community's
+ * Discord (by id), or anyone else by the name they typed (a guest).
+ */
+export type HubPerson = { discordId: string; name: string } | { discordId?: undefined; name: string }
+
+/** Someone who came in today (through the door, or by checking in on the tablet). */
+export interface HubVisitor {
+  /** Stable for the day: `discord:<id>` or `guest:<name>`. */
+  key: string
+  name: string
+  discordId?: string
+  avatar: string | null
+  /** Milliseconds: when they first came in today. */
+  arrivedAt: number
+  /** In with a link someone gave them, or checked in as a guest. */
+  guest: boolean
+  /** What they wrote in #introductions (members-only: on the paired tablet or for a signed-in member). */
+  intro?: string
+  /** Their page on the site, when they have one. */
+  profileUrl?: string
+  /** Steward, member…: shown under their name. */
+  role?: string
+}
+
+export interface HubTask {
+  id: string
+  title: string
+  createdAt: number
+  createdBy?: string
+  /** Who took it on (claimed), if anyone. */
+  assignee?: string
+  done: boolean
+  doneAt?: number
+  /** Who did it: one name per person who marked it done. */
+  doneBy: string[]
+}
+
+export interface HubEvent {
+  id: string
+  title: string
+  rooms: string[]
+  startMs: number
+  endMs: number
+  /** A booking (room rented) rather than a public event. */
+  booking: boolean
+  /** It needs a steward (booked for euros, or an event asking for one) and nobody covers it yet. */
+  needsSteward: boolean
+  cancelled?: boolean
+  /** Names of who is on shift during it. */
+  stewards: string[]
+  /** The shift that would cover it (as /api/tablet/signup takes it). */
+  shift: { day: string; start: number; hours: number }
+  /** What stewarding it earns, in tokens. */
+  reward: number
+}
+
+export interface HubShift {
+  startMs: number
+  endMs: number
+  people: Array<{ name: string; avatar: string | null; discordId?: string }>
+}
+
+/** A stretch of today the hub is open with nobody on shift, during something that needs one. */
+export interface HubGap {
+  startMs: number
+  endMs: number
+  /** What it is for ("[Booking] at 16:00"). */
+  why: string
+  shift: { day: string; start: number; hours: number }
+}
+
+export interface HubToday {
+  /** "2026-11-27", Brussels. */
+  day: string
+  now: number
+  /** Members-only data shown (names, introductions): the paired tablet, or a member signed in. */
+  trusted: boolean
+  /** On /today: who is looking (every action is theirs, nobody is asked who they are). */
+  me?: HubPerson & { avatar: string | null }
+  /** Who came in today, first arrival first (empty unless trusted: `peopleCount` says how many). */
+  visitors: HubVisitor[]
+  peopleCount: number
+  events: HubEvent[]
+  shifts: HubShift[]
+  gaps: HubGap[]
+  /** Open todos first (oldest first), then today's done ones. */
+  todos: HubTask[]
+  doneToday: HubTask[]
+  /** The tasklist is unreachable right now. */
+  todosUnavailable?: boolean
+  /** The hub's tasklist on tasklist.sh. */
+  tasklistUrl: string
+  rewardPerHour: number
+  welcomeMinutes: number
+}
+
+/** Two weeks of what is on at the hub, for "All upcoming events". */
+export interface HubUpcoming {
+  days: Array<{ day: string; events: HubEvent[] }>
+}
+
+export type HubAction =
+  | { type: "checkin"; person?: HubPerson }
+  | { type: "add"; title: string; assignee?: HubPerson; by?: HubPerson }
+  | { type: "claim"; taskId: string; person?: HubPerson }
+  | { type: "done"; taskId: string; people?: HubPerson[] }
+  | { type: "contribution"; title: string; taskId?: string; people?: HubPerson[]; minutes?: number }
+  | { type: "thanks"; to: HubPerson[]; message: string; from?: HubPerson }
+
+/** "Ana", "Ana and Leo", "Ana, Leo and Sara". */
+export function andList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? ""
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+}
+
+/** The key a person goes by for the day. */
+export const personKey = (p: HubPerson) => (p.discordId ? `discord:${p.discordId}` : `guest:${p.name.trim().toLowerCase().replace(/\s+/g, " ")}`)

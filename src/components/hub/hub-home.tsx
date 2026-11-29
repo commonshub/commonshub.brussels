@@ -1,0 +1,992 @@
+"use client"
+
+import Link from "next/link"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type React from "react"
+
+import { getProxiedImageUrl } from "@/lib/image-proxy"
+import { andList, type HubEvent, type HubPerson, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
+
+/**
+ * "Today at the Commons Hub": who is in the space, what is on, who is on
+ * shift, the hub's todos, and three big actions (sign up for a shift, record
+ * a contribution, thank someone). Someone who just came in (through the door,
+ * or "I'm here") is welcomed home for five minutes, with who else is around
+ * and a todo to pick up; tapping anyone shows who they are, to go and say hi.
+ *
+ * Two modes:
+ * - `tablet` (/tablet, the hub's tablet): anyone standing there picks who
+ *   they are, from the people in the space today first;
+ * - `me` (/today, a member signed in): every action is theirs, nobody asks.
+ */
+
+const TZ = "Europe/Brussels"
+const hm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: TZ })
+const dayLabel = (day: string, today: string) => {
+  if (day === today) return "Today"
+  const d = new Date(`${day}T12:00:00Z`)
+  const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  if (day === tomorrow) return "Tomorrow"
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" })
+}
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const IDLE_MS = 3 * 60_000
+const POLL_MS = 20_000
+
+type Mode = "tablet" | "me"
+type Sheet =
+  | { kind: "done"; task: HubTask }
+  | { kind: "claim"; task: HubTask }
+  | { kind: "add" }
+  | { kind: "contribution" }
+  | { kind: "thanks" }
+  | { kind: "checkin" }
+  | { kind: "events" }
+  | { kind: "steward"; event: HubEvent }
+  | { kind: "profile"; visitor: HubVisitor }
+
+const PALETTE = ["#F6C9A8", "#CFE5C8", "#E8D3F0", "#F3E2A6", "#BFE3E0", "#C8D9F2", "#F2C8D3", "#D6E4C2"]
+const tint = (name: string) => PALETTE[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length]
+
+function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; size?: number }) {
+  const [broken, setBroken] = useState(false)
+  const img = useRef<HTMLImageElement>(null)
+  // An image that failed before the page came alive fired its error unheard.
+  useEffect(() => {
+    if (img.current?.complete && img.current.naturalWidth === 0) setBroken(true)
+  }, [src])
+  const style = { width: size, height: size, fontSize: Math.round(size * 0.4) }
+  if (src && !broken) return <img ref={img} src={getProxiedImageUrl(src)} alt="" onError={() => setBroken(true)} className="shrink-0 rounded-full object-cover" style={style} />
+  return (
+    <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-full font-semibold text-[#2B1E1C]" style={{ ...style, background: tint(name) }}>
+      {name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  )
+}
+
+const toPerson = (v: { discordId?: string; name: string }): HubPerson => (v.discordId ? { discordId: v.discordId, name: v.name } : { name: v.name })
+const samePerson = (a: HubPerson, b: HubPerson) => (a.discordId || b.discordId ? a.discordId === b.discordId : a.name.toLowerCase() === b.name.toLowerCase())
+
+async function post(url: string, body: unknown): Promise<{ ok: boolean; error?: string; [k: string]: unknown }> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const data = (await res.json().catch(() => ({}))) as { error?: string }
+    return res.ok ? { ok: true, ...data } : { ok: false, error: data.error || "That didn't go through, please try again" }
+  } catch {
+    return { ok: false, error: "No connection, please try again" }
+  }
+}
+
+// ── who is doing it ─────────────────────────────────────────────────────────
+
+/**
+ * Pick one or more people: today's people in the space first, then anyone
+ * from the community (name search), or, when `guests`, a typed name.
+ */
+function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }: { visitors: HubVisitor[]; value: HubPerson[]; onChange: (p: HubPerson[]) => void; multi?: boolean; guests?: boolean; label?: string }) {
+  const [q, setQ] = useState("")
+  const [found, setFound] = useState<Array<{ id: string; displayName: string; avatar: string | null }>>([])
+  const choices = guests ? visitors : visitors.filter((v) => v.discordId)
+  const on = (p: HubPerson) => value.some((x) => samePerson(x, p))
+  const toggle = (p: HubPerson) => onChange(on(p) ? value.filter((x) => !samePerson(x, p)) : multi ? [...value, p] : [p])
+  useEffect(() => {
+    const term = q.trim()
+    if (term.length < 2) return setFound([])
+    const t = setTimeout(() => {
+      fetch(`/api/tablet/members?q=${encodeURIComponent(term)}`)
+        .then((r) => r.json())
+        .then((d: { members?: typeof found }) => setFound(d.members ?? []))
+        .catch(() => setFound([]))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [q])
+  const extra = value.filter((p) => !choices.some((v) => samePerson(toPerson(v), p)))
+  return (
+    <div className="flex flex-col gap-3">
+      {label && <p className="text-sm text-[#60514F]">{label}</p>}
+      {choices.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {choices.map((v) => {
+            const p = toPerson(v)
+            const selected = on(p)
+            return (
+              <button key={v.key} type="button" onClick={() => toggle(p)} aria-pressed={selected} className={`flex min-h-[60px] items-center gap-3 rounded-2xl border-2 px-3 text-left font-semibold ${selected ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-[#EFE2D8] bg-white"}`}>
+                <Avatar name={v.name} src={v.avatar} size={40} />
+                <span className="truncate">{v.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {extra.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {extra.map((p) => (
+            <button key={p.discordId ?? p.name} type="button" onClick={() => toggle(p)} className="flex h-11 items-center gap-2 rounded-full border-2 border-[#2B1E1C] bg-[#FAF4EF] px-4 font-semibold">
+              {p.name}
+              {!p.discordId && <span className="text-sm font-normal text-[#60514F]">guest</span>}
+              <span aria-hidden="true">×</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <label className="flex flex-col gap-1.5">
+        <span className="text-sm font-semibold">Someone else</span>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name" className="h-14 rounded-xl border-2 border-[#EFE2D8] px-4 text-lg outline-none focus:border-[#2B1E1C]" />
+      </label>
+      {q.trim().length >= 2 && (
+        <div role="listbox" className="flex flex-col overflow-hidden rounded-xl border-2 border-[#EFE2D8]">
+          {found.map((m) => (
+            <button key={m.id} type="button" role="option" aria-selected={on({ discordId: m.id, name: m.displayName })} onClick={() => (toggle({ discordId: m.id, name: m.displayName }), setQ(""))} className="flex h-14 items-center gap-3 border-b border-[#EFE2D8] bg-white px-4 text-left font-semibold last:border-0">
+              <Avatar name={m.displayName} src={m.avatar} size={34} />
+              {m.displayName}
+              <span className="ml-auto text-sm font-normal text-[#60514F]">member</span>
+            </button>
+          ))}
+          {guests && (
+            <button type="button" onClick={() => (toggle({ name: q.trim() }), setQ(""))} className="flex h-14 items-center gap-3 bg-[#FAF4EF] px-4 text-left font-semibold">
+              <span aria-hidden="true" className="text-xl">+</span>
+              {`“${q.trim()}” as a guest`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── the building blocks ─────────────────────────────────────────────────────
+
+function Modal({ title, eyebrow, onClose, children, wide }: { title: string; eyebrow?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#2B1E1C]/70 sm:items-center sm:p-6" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`flex max-h-[92vh] w-full flex-col gap-5 overflow-y-auto rounded-t-3xl bg-white p-6 text-[#2B1E1C] sm:rounded-3xl sm:p-8 ${wide ? "max-w-3xl" : "max-w-2xl"}`}>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            {eyebrow && <p className="text-sm font-semibold uppercase tracking-wider text-[#B83300]">{eyebrow}</p>}
+            <h2 className="font-display text-2xl font-bold sm:text-3xl">{title}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#FAF4EF] text-2xl">
+            ×
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  )
+}
+
+function Big({ onClick, disabled, children, tone = "ink" }: { onClick: () => void; disabled?: boolean; children: React.ReactNode; tone?: "ink" | "orange" | "green" | "teal" }) {
+  const bg = { ink: "bg-[#2B1E1C]", orange: "bg-[#FF4C02]", green: "bg-[#1E6B45]", teal: "bg-[#104E64]" }[tone]
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className={`h-16 w-full rounded-2xl px-6 text-xl font-bold text-white disabled:opacity-50 ${bg}`}>
+      {children}
+    </button>
+  )
+}
+
+const Card = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <section className={`rounded-2xl bg-white p-5 sm:p-6 ${className}`}>{children}</section>
+const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="font-display text-xl font-semibold sm:text-2xl">{children}</h2>
+
+function Chip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={selected} className={`min-h-12 rounded-xl border-2 px-3 font-semibold sm:px-4 ${selected ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-[#EFE2D8] bg-white"}`}>
+      {children}
+    </button>
+  )
+}
+
+// ── the screen ──────────────────────────────────────────────────────────────
+
+export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
+  const [data, setData] = useState(initial)
+  const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const [now, setNow] = useState(initial.now)
+  const me = mode === "me" ? data.me : undefined
+  const canAct = mode === "me" ? !!me : data.trusted
+  const lastTouch = useRef(Date.now())
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch("/api/hub/today", { cache: "no-store" })
+      if (res.ok) setData((await res.json()) as HubToday)
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    const clock = setInterval(() => setNow(Date.now()), 15_000)
+    const poll = setInterval(refresh, POLL_MS)
+    return () => (clearInterval(clock), clearInterval(poll))
+  }, [refresh])
+
+  // On the tablet: three minutes untouched, and whatever was open closes, for the next person.
+  useEffect(() => {
+    if (mode !== "tablet") return
+    const touch = () => (lastTouch.current = Date.now())
+    window.addEventListener("pointerdown", touch)
+    const id = setInterval(() => {
+      if (Date.now() - lastTouch.current > IDLE_MS) setSheet((s) => (s && s.kind !== "profile" ? null : s))
+    }, 10_000)
+    navigator.serviceWorker?.register("/tablet-sw.js", { scope: "/tablet" }).catch(() => {})
+    if (data.trusted) fetch("/api/tablet/renew", { method: "POST" }).catch(() => {})
+    return () => (window.removeEventListener("pointerdown", touch), clearInterval(id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode])
+
+  const say = useCallback((text: string) => {
+    setToast(text)
+    setTimeout(() => setToast((t) => (t === text ? null : t)), 4000)
+  }, [])
+
+  /** Run an action, then show the new state. */
+  const act = useCallback(
+    async (body: unknown, done: string) => {
+      const r = await post("/api/hub/action", body)
+      if (!r.ok) return r.error ?? "Please try again"
+      setSheet(null)
+      say(done)
+      await refresh()
+      return null
+    },
+    [refresh, say],
+  )
+
+  // ── welcome home ──
+  const welcome = useWelcome(data, mode, now)
+
+  const myVisit = me ? data.visitors.find((v) => samePerson(toPerson(v), me)) : undefined
+  const meAsPerson = me ? toPerson(me) : undefined
+
+  return (
+    <div className={`min-h-screen bg-[#FAF4EF] text-[#2B1E1C] ${mode === "tablet" ? "pb-44" : "pb-40"}`}>
+      <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 pt-6 sm:px-8 sm:pt-8">
+        <header className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#B83300]">Today at the Commons Hub</p>
+            <h1 className="font-display text-3xl font-bold leading-tight sm:text-5xl">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: TZ })}</h1>
+          </div>
+          <span className="font-display text-3xl font-medium text-[#60514F] sm:text-5xl">{hm(now)}</span>
+        </header>
+
+        {/* In the space */}
+        <Card className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <H2>
+              In the space <span className="font-medium text-[#60514F]">· {data.peopleCount}</span>
+            </H2>
+            {canAct && (mode === "tablet" || !myVisit) && (
+              <button
+                type="button"
+                onClick={() => (me ? act({ type: "checkin" }, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))}
+                className="flex h-12 shrink-0 items-center gap-2 rounded-full bg-[#2B1E1C] px-5 font-semibold text-white"
+              >
+                I&apos;m here
+              </button>
+            )}
+          </div>
+          {!data.trusted ? (
+            <p className="text-[#60514F]">{data.peopleCount ? `${plural(data.peopleCount, "person", "people")} came in today.` : "Nobody has come in yet today."}</p>
+          ) : data.visitors.length === 0 ? (
+            <p className="text-[#60514F]">Nobody has come in yet today.</p>
+          ) : (
+            <ul className="flex flex-wrap gap-x-4 gap-y-3">
+              {data.visitors.map((v) => (
+                <li key={v.key}>
+                  <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
+                    <Avatar name={v.name} src={v.avatar} size={64} />
+                    <span className="w-full truncate text-sm font-semibold">{v.name}</span>
+                    <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Happening today */}
+          <Card className="flex flex-col gap-3">
+            <H2>Happening today</H2>
+            {data.events.length === 0 ? (
+              <p className="text-[#60514F]">Nothing booked today.</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {data.events.map((e) => (
+                  <li key={e.id} className={`flex gap-3 ${e.cancelled ? "opacity-50" : ""}`}>
+                    <span className="w-14 shrink-0 font-display text-lg font-semibold text-[#B83300]">{hm(e.startMs)}</span>
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{e.title}</span>
+                      <span className="block text-sm text-[#60514F]">
+                        {[e.rooms.join(", "), `until ${hm(e.endMs)}`].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" onClick={() => setSheet({ kind: "events" })} className="mt-auto self-start font-semibold text-[#B83300]">
+              Upcoming events →
+            </button>
+          </Card>
+
+          {/* On shift today */}
+          <Card className="flex flex-col gap-3">
+            <H2>On shift today</H2>
+            <ShiftsToday data={data} />
+            {data.gaps[0] ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const g = data.gaps[0]
+                  const e = data.events.find((x) => x.needsSteward && x.startMs < g.endMs && x.endMs > g.startMs)
+                  if (e) setSheet({ kind: "steward", event: e })
+                  else setSheet({ kind: "events" })
+                }}
+                className="mt-auto self-start font-semibold text-[#B83300]"
+              >
+                Take the {hm(data.gaps[0].startMs)} shift →
+              </button>
+            ) : (
+              <Link href={mode === "me" ? "/shifts" : "/tablet/shifts"} className="mt-auto self-start font-semibold text-[#B83300]">
+                Sign up for a shift →
+              </Link>
+            )}
+          </Card>
+        </div>
+
+        {/* To do */}
+        <Card className="flex flex-col gap-1">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <H2>To do</H2>
+              <p className="text-[#60514F]">Pick up a task, contribute to the hub, get tokens</p>
+            </div>
+            {canAct && (
+              <button type="button" onClick={() => setSheet({ kind: "add" })} className="flex h-12 shrink-0 items-center gap-1 rounded-full border-2 border-[#2B1E1C] px-5 font-semibold">
+                + Add
+              </button>
+            )}
+          </div>
+          {data.todosUnavailable && <p className="text-[#60514F]">The todo list can&apos;t be reached right now.</p>}
+          {!data.todosUnavailable && data.todos.length === 0 && <p className="py-2 text-[#60514F]">Nothing to do. Add something the hub needs.</p>}
+          <ul>
+            {data.todos.map((t) => (
+              <li key={t.id} className="flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2">
+                <button
+                  type="button"
+                  disabled={!canAct}
+                  onClick={() => (meAsPerson ? act({ type: "done", taskId: t.id }, `Done, thank you! “${t.title}”`) : setSheet({ kind: "done", task: t }))}
+                  aria-label={`Mark “${t.title}” as done`}
+                  className="h-9 w-9 shrink-0 rounded-lg border-[2.5px] border-[#8A857D] disabled:opacity-40"
+                />
+                <span className="min-w-0 flex-1 text-lg">{t.title}</span>
+                {t.assignee ? (
+                  <span className="shrink-0 text-sm text-[#60514F]">{t.assignee} is on it</span>
+                ) : (
+                  canAct && (
+                    <button type="button" onClick={() => (meAsPerson ? act({ type: "claim", taskId: t.id }, "It's yours, thank you!") : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
+                      I&apos;ll do it
+                    </button>
+                  )
+                )}
+              </li>
+            ))}
+          </ul>
+          {data.doneToday.length > 0 && (
+            <p className="border-t border-[#EFE2D8] pt-3 text-[#1E5E3E]">
+              <strong>{plural(data.doneToday.length, "thing")} done today</strong> · {data.doneToday.map((t) => `${t.title}${t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}`).join(" · ")}
+            </p>
+          )}
+          <a href={data.tasklistUrl} target="_blank" rel="noreferrer" className="mt-2 self-start text-sm text-[#60514F] underline">
+            Open the list on tasklist.sh
+          </a>
+        </Card>
+      </div>
+
+      {/* The three big actions */}
+      <nav aria-label="Actions" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EFE2D8] bg-[#FAF4EF]/95 backdrop-blur">
+        <div className="mx-auto grid max-w-4xl grid-cols-3 gap-2 px-4 py-3 sm:gap-3 sm:px-8 sm:py-4">
+          <Link href={mode === "me" ? "/shifts" : "/tablet/shifts"} className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FF4C02] p-2 text-center text-base font-bold leading-tight text-white sm:min-h-[120px] sm:text-xl">
+            <CalendarIcon />
+            <span>
+              Sign up
+              <br />
+              for a shift
+            </span>
+          </Link>
+          <button type="button" disabled={!canAct} onClick={() => setSheet({ kind: "contribution" })} className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FFB900] p-2 text-center text-base font-bold leading-tight text-[#2B1E1C] disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
+            <StarIcon />
+            <span>
+              Record a<br />
+              contribution
+            </span>
+          </button>
+          <button type="button" disabled={!canAct} onClick={() => setSheet({ kind: "thanks" })} className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#104E64] p-2 text-center text-base font-bold leading-tight text-white disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
+            <HeartIcon />
+            <span>
+              Thank
+              <br />
+              someone
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {toast && (
+        <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto max-w-md rounded-2xl bg-[#1E6B45] px-5 py-4 text-center text-lg font-semibold text-white shadow-lg sm:bottom-40">
+          {toast}
+        </div>
+      )}
+
+      {welcome.arrivals.length > 0 && !sheet && (
+        <Welcome
+          data={data}
+          mode={mode}
+          arrivals={welcome.arrivals}
+          now={now}
+          closesAt={welcome.closesAt}
+          onClose={welcome.dismiss}
+          onProfile={(v) => setSheet({ kind: "profile", visitor: v })}
+          onClaim={(task, person) => act({ type: "claim", taskId: task.id, person }, "It's yours, thank you!")}
+        />
+      )}
+
+      {sheet && (
+        <Sheets
+          key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind}
+          sheet={sheet}
+          data={data}
+          mode={mode}
+          me={meAsPerson}
+          close={() => setSheet(null)}
+          open={setSheet}
+          act={act}
+          say={say}
+          refresh={refresh}
+        />
+      )}
+    </div>
+  )
+}
+
+function ShiftsToday({ data }: { data: HubToday }) {
+  const rows = [
+    ...data.shifts.map((s) => ({ kind: "shift" as const, startMs: s.startMs, s })),
+    ...data.gaps.map((g) => ({ kind: "gap" as const, startMs: g.startMs, g })),
+  ].sort((a, b) => a.startMs - b.startMs)
+  if (rows.length === 0) return <p className="text-[#60514F]">Nobody on shift today, and nothing needs one.</p>
+  return (
+    <ul className="flex flex-col gap-2">
+      {rows.map((r) =>
+        r.kind === "shift" ? (
+          <li key={`s${r.startMs}`} className="flex items-center gap-3 rounded-xl bg-[#E6F3EC] px-3 py-2">
+            <span className="flex -space-x-2">
+              {r.s.people.map((p) => (
+                <Avatar key={p.name} name={p.name} src={p.avatar} size={36} />
+              ))}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-semibold">{andList(r.s.people.map((p) => p.name))}</span>
+              <span className="block text-sm text-[#1E5E3E]">
+                {hm(r.s.startMs)} – {hm(r.s.endMs)}
+              </span>
+            </span>
+          </li>
+        ) : (
+          <li key={`g${r.startMs}`} className="flex items-center gap-3 rounded-xl border-2 border-dashed border-[#E0662E] bg-[#FFF0E8] px-3 py-2">
+            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white font-bold text-[#B83300]">
+              !
+            </span>
+            <span className="min-w-0">
+              <span className="block font-semibold">Nobody yet</span>
+              <span className="block text-sm text-[#8F2800]">
+                {hm(r.g.startMs)} – {hm(r.g.endMs)} · {r.g.why}
+              </span>
+            </span>
+          </li>
+        ),
+      )}
+    </ul>
+  )
+}
+
+// ── welcome home ────────────────────────────────────────────────────────────
+
+const WELCOMED = "chb-hub-welcomed"
+function readWelcomed(day: string): string[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(WELCOMED) || "{}") as { day?: string; keys?: string[] }
+    return x.day === day ? (x.keys ?? []) : []
+  } catch {
+    return []
+  }
+}
+function writeWelcomed(day: string, keys: string[]) {
+  try {
+    localStorage.setItem(WELCOMED, JSON.stringify({ day, keys }))
+  } catch {}
+}
+
+/**
+ * Who to welcome home now: people who came in during the last few minutes and
+ * were not welcomed yet, the latest arrival and anyone who came in with them
+ * (within two minutes). On /today, only the member themselves.
+ */
+function useWelcome(data: HubToday, mode: Mode, now: number) {
+  const [welcomed, setWelcomed] = useState<string[]>([])
+  useEffect(() => setWelcomed(readWelcomed(data.day)), [data.day])
+  const windowMs = data.welcomeMinutes * 60_000
+  const arrivals = useMemo(() => {
+    if (!data.trusted) return []
+    const recent = data.visitors.filter((v) => now - v.arrivedAt < windowMs && v.arrivedAt <= now + 60_000 && !welcomed.includes(v.key))
+    const mine = mode === "me" && data.me ? recent.filter((v) => samePerson(toPerson(v), data.me!)) : recent
+    if (mine.length === 0) return []
+    const latest = Math.max(...mine.map((v) => v.arrivedAt))
+    return mine.filter((v) => latest - v.arrivedAt < 2 * 60_000)
+  }, [data, mode, now, welcomed, windowMs])
+  const closesAt = arrivals.length ? Math.min(...arrivals.map((v) => v.arrivedAt)) + windowMs : 0
+  const dismiss = useCallback(() => {
+    const keys = [...welcomed, ...arrivals.map((v) => v.key)]
+    setWelcomed(keys)
+    writeWelcomed(data.day, keys)
+  }, [arrivals, welcomed, data.day])
+  // Gone by itself after five minutes.
+  useEffect(() => {
+    if (arrivals.length && now >= closesAt) dismiss()
+  }, [arrivals.length, closesAt, now, dismiss])
+  return { arrivals, closesAt, dismiss }
+}
+
+function Welcome({ data, mode, arrivals, now, closesAt, onClose, onProfile, onClaim }: { data: HubToday; mode: Mode; arrivals: HubVisitor[]; now: number; closesAt: number; onClose: () => void; onProfile: (v: HubVisitor) => void; onClaim: (t: HubTask, p: HubPerson) => void }) {
+  const keys = new Set(arrivals.map((v) => v.key))
+  const others = data.visitors.filter((v) => !keys.has(v.key))
+  const first = others.length === 0
+  const names = andList(arrivals.map((v) => v.name.split(" ")[0]))
+  const upcoming = data.events.filter((e) => !e.cancelled && e.endMs > now).slice(0, 3)
+  const open = data.todos.filter((t) => !t.assignee).slice(0, 3)
+  const [left, setLeft] = useState(Math.max(0, closesAt - Date.now()))
+  useEffect(() => {
+    const id = setInterval(() => setLeft(Math.max(0, closesAt - Date.now())), 1000)
+    return () => clearInterval(id)
+  }, [closesAt])
+  const mmss = `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, "0")}`
+  const how = arrivals.length > 1 ? `You both came in at ${hm(arrivals[0].arrivedAt)}` : `Checked in at ${hm(arrivals[0].arrivedAt)}`
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3D302E]/90 p-3 sm:p-8">
+      <section role="dialog" aria-modal="true" aria-label={`Welcome home, ${names}`} className="flex max-h-[96vh] w-full max-w-3xl flex-col gap-5 overflow-y-auto rounded-3xl bg-[#FAF4EF] p-6 sm:p-10">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="flex">
+            {arrivals.map((v, i) => (
+              <span key={v.key} className={`rounded-full border-[6px] border-[#FAF4EF] ${i ? "-ml-7" : ""}`}>
+                <Avatar name={v.name} src={v.avatar} size={120} />
+              </span>
+            ))}
+          </div>
+          <h2 className="font-display text-4xl font-bold leading-tight sm:text-5xl">Welcome home, {names}!</h2>
+          <p className="text-lg text-[#60514F]">{first ? `${how} · you are the first one in today` : `${how} · ${plural(others.length, "person is", "people are")} already here`}</p>
+        </div>
+
+        {first ? (
+          <Card className="text-lg">
+            <strong>You are the first one in today.</strong>
+            <span className="block text-base text-[#60514F]">The next ones in will see you here, ready to say hi.</span>
+          </Card>
+        ) : (
+          <Card className="flex flex-col gap-4">
+            <div>
+              <H2>Already in the space</H2>
+              <p className="text-[#60514F]">Tap someone to get to know them, then go say hi.</p>
+            </div>
+            <ul className="flex flex-wrap gap-4">
+              {others.map((v) => (
+                <li key={v.key}>
+                  <button type="button" onClick={() => onProfile(v)} aria-label={`Get to know ${v.name}`} className="flex w-[88px] flex-col items-center gap-1.5">
+                    <Avatar name={v.name} src={v.avatar} size={76} />
+                    <span className="w-full truncate text-center font-semibold">{v.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Card className="flex flex-col gap-2">
+            <H2>Today</H2>
+            {upcoming.length === 0 ? (
+              <p className="text-[#60514F]">No events today.</p>
+            ) : (
+              upcoming.map((e) => (
+                <p key={e.id} className="flex gap-3">
+                  <span className="w-14 shrink-0 font-semibold text-[#B83300]">{hm(e.startMs)}</span>
+                  <span>{[e.title, e.rooms.join(", ")].filter(Boolean).join(" · ")}</span>
+                </p>
+              ))
+            )}
+          </Card>
+          <Card className="flex flex-col gap-2">
+            <H2>Up for a task?</H2>
+            {open.length === 0 ? (
+              <p className="text-[#60514F]">Nothing waiting. Enjoy your day!</p>
+            ) : (
+              open.map((t) => (
+                <div key={t.id} className="flex min-h-[52px] items-center gap-3">
+                  <span className="min-w-0 flex-1">{t.title}</span>
+                  <button type="button" onClick={() => onClaim(t, toPerson(mode === "me" && data.me ? data.me : arrivals[0]))} className="h-11 shrink-0 rounded-xl border-2 border-[#2B1E1C] bg-white px-3 font-semibold">
+                    I&apos;ll do it
+                  </button>
+                </div>
+              ))
+            )}
+          </Card>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-[#60514F]">This closes by itself in {mmss}</span>
+          <button type="button" onClick={onClose} className="h-16 rounded-2xl bg-[#FF4C02] px-9 text-xl font-bold text-white">
+            Thanks!
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+// ── the sheets ──────────────────────────────────────────────────────────────
+
+function Sheets({
+  sheet,
+  data,
+  mode,
+  me,
+  close,
+  open,
+  act,
+  say,
+  refresh,
+}: {
+  sheet: Sheet
+  data: HubToday
+  mode: Mode
+  me?: HubPerson
+  close: () => void
+  open: (s: Sheet) => void
+  act: (body: unknown, done: string) => Promise<string | null>
+  say: (t: string) => void
+  refresh: () => Promise<void>
+}) {
+  const [people, setPeople] = useState<HubPerson[]>([])
+  const [title, setTitle] = useState("")
+  const [minutes, setMinutes] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const run = async (body: unknown, done: string) => {
+    setBusy(true)
+    setError(null)
+    const e = await act(body, done)
+    setBusy(false)
+    if (e) setError(e)
+  }
+  const err = error && <p className="font-semibold text-[#B83300]">{error}</p>
+  const v = data.visitors
+
+  switch (sheet.kind) {
+    case "profile":
+      return <Profile visitor={sheet.visitor} mode={mode} isMe={!!me && samePerson(toPerson(sheet.visitor), me)} onClose={close} />
+
+    case "done":
+      return (
+        <Modal eyebrow="Mark as done" title={sheet.task.title} onClose={close}>
+          <h3 className="text-lg font-semibold">Who did it?</h3>
+          <PeoplePicker visitors={v} value={people} onChange={setPeople} multi label="People in the space today. Tap one or more." />
+          {err}
+          <Big tone="green" disabled={busy || people.length === 0} onClick={() => run({ type: "done", taskId: sheet.task.id, people }, `Thank you, ${andList(people.map((p) => p.name))}!`)}>
+            {people.length ? `Done by ${andList(people.map((p) => p.name))}` : "Pick who did it"}
+          </Big>
+        </Modal>
+      )
+
+    case "claim":
+      return (
+        <Modal eyebrow="I'll do it" title={sheet.task.title} onClose={close}>
+          <h3 className="text-lg font-semibold">Who are you?</h3>
+          <PeoplePicker visitors={v} value={people} onChange={setPeople} label="People in the space today." />
+          {err}
+          <Big disabled={busy || people.length === 0} onClick={() => run({ type: "claim", taskId: sheet.task.id, person: people[0] }, `It's yours, ${people[0]?.name}. Thank you!`)}>
+            {people.length ? `${people[0].name} takes it` : "Pick your name"}
+          </Big>
+        </Modal>
+      )
+
+    case "add":
+      return (
+        <Modal title="Add a todo" onClose={close}>
+          <label className="flex flex-col gap-2">
+            <span className="text-lg font-semibold">What needs doing?</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="e.g. The dishwasher needs descaling" className="h-14 rounded-xl border-2 border-[#2B1E1C] px-4 text-lg" />
+          </label>
+          {mode === "me" ? (
+            <Chip selected={people.length > 0} onClick={() => setPeople(people.length ? [] : [me!])}>
+              I&apos;ll take care of it
+            </Chip>
+          ) : (
+            <>
+              <h3 className="text-lg font-semibold">
+                Assign it to someone? <span className="font-normal text-[#60514F]">(Optional)</span>
+              </h3>
+              <PeoplePicker visitors={v} value={people} onChange={setPeople} label="In the space today" />
+            </>
+          )}
+          {err}
+          <Big disabled={busy || title.trim().length < 3} onClick={() => run({ type: "add", title, ...(people[0] ? { assignee: people[0] } : {}) }, "Added to the list. Thank you!")}>
+            Add to the list
+          </Big>
+        </Modal>
+      )
+
+    case "contribution": {
+      const open = data.todos.slice(0, 6)
+      const [picked] = [open.find((t) => t.title === title)]
+      return (
+        <Modal eyebrow="Thank you!" title="Record a contribution" onClose={close}>
+          <label className="flex flex-col gap-2">
+            <span className="text-lg font-semibold">What did you do?</span>
+            <textarea value={title} onChange={(e) => setTitle(e.target.value)} rows={2} maxLength={280} placeholder="e.g. Cleaned the kitchen after the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
+          </label>
+          {open.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-semibold text-[#60514F]">Or pick an open todo</span>
+              <div className="flex flex-wrap gap-2">
+                {open.map((t) => (
+                  <Chip key={t.id} selected={picked?.id === t.id} onClick={() => setTitle(picked?.id === t.id ? "" : t.title)}>
+                    {t.title}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          )}
+          {mode === "tablet" && (
+            <>
+              <h3 className="text-lg font-semibold">Who?</h3>
+              <PeoplePicker visitors={v} value={people} onChange={setPeople} multi label="People in the space today. Tap one or more." />
+            </>
+          )}
+          <div className="flex flex-col gap-2">
+            <h3 className="text-lg font-semibold">
+              How long did it take? <span className="font-normal text-[#60514F]">(optional)</span>
+            </h3>
+            <div className="grid grid-cols-4 gap-2">
+              {[15, 30, 60, 120].map((m) => (
+                <Chip key={m} selected={minutes === m} onClick={() => setMinutes(minutes === m ? null : m)}>
+                  <span className="whitespace-nowrap text-sm sm:text-base">{m < 60 ? `${m} min` : `${m / 60} h`}</span>
+                </Chip>
+              ))}
+            </div>
+          </div>
+          {err}
+          <Big
+            disabled={busy || title.trim().length < 3 || (mode === "tablet" && people.length === 0)}
+            onClick={() => run({ type: "contribution", title, ...(picked ? { taskId: picked.id } : {}), people, ...(minutes ? { minutes } : {}) }, "Recorded. Thank you for contributing!")}
+          >
+            Record it
+          </Big>
+        </Modal>
+      )
+    }
+
+    case "thanks": {
+      const [from, setFrom] = [people.slice(-1), (p: HubPerson[]) => setPeople(p)]
+      return <Thanks data={data} mode={mode} me={me} onClose={close} run={run} busy={busy} error={err} from={from} setFrom={setFrom} />
+    }
+
+    case "checkin":
+      return (
+        <Modal eyebrow="Welcome in" title="Who are you?" onClose={close}>
+          <p className="text-[#60514F]">For when you came in with someone else and the door didn&apos;t see you.</p>
+          <PeoplePicker visitors={[]} value={people} onChange={setPeople} />
+          {err}
+          <Big tone="orange" disabled={busy || people.length === 0} onClick={() => run({ type: "checkin", person: people[0] }, `Welcome, ${people[0]?.name}!`)}>
+            {people.length ? `I'm ${people[0].name}` : "Find your name"}
+          </Big>
+          <p className="text-center text-sm text-[#60514F]">You&apos;ll appear under “In the space” until midnight.</p>
+        </Modal>
+      )
+
+    case "events":
+      return <Upcoming data={data} mode={mode} onClose={close} onSteward={(event) => open({ kind: "steward", event })} />
+
+    case "steward":
+      return <Steward event={sheet.event} data={data} mode={mode} me={me} onClose={close} say={say} refresh={refresh} />
+  }
+}
+
+function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; run: (b: unknown, d: string) => Promise<void>; busy: boolean; error: React.ReactNode; from: HubPerson[]; setFrom: (p: HubPerson[]) => void }) {
+  const [to, setTo] = useState<HubPerson[]>([])
+  const [message, setMessage] = useState("")
+  const others = me ? data.visitors.filter((v) => !samePerson(toPerson(v), me)) : data.visitors
+  return (
+    <Modal title="Thank someone" onClose={onClose}>
+      <h3 className="text-lg font-semibold">Who do you want to thank?</h3>
+      <PeoplePicker visitors={others} value={to} onChange={setTo} multi label="People in the space today. Tap one or more." />
+      <label className="flex flex-col gap-2">
+        <span className="text-lg font-semibold">For what?</span>
+        <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} maxLength={500} placeholder="e.g. for the amazing soup at the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
+      </label>
+      {mode === "tablet" && (
+        <>
+          <h3 className="text-lg font-semibold">
+            From <span className="font-normal text-[#60514F]">(optional)</span>
+          </h3>
+          <PeoplePicker visitors={data.visitors} value={from} onChange={setFrom} label="In the space today" />
+        </>
+      )}
+      {error}
+      <Big tone="teal" disabled={busy || to.length === 0} onClick={() => run({ type: "thanks", to, message, ...(from[0] ? { from: from[0] } : {}) }, `Thanks sent to ${andList(to.map((p) => p.name))}, in #praise on Discord.`)}>
+        {to.length ? `Send thanks to ${andList(to.map((p) => p.name))}` : "Pick who to thank"}
+      </Big>
+      <p className="text-center text-sm text-[#60514F]">Posted in #praise on the community&apos;s Discord.</p>
+    </Modal>
+  )
+}
+
+function Profile({ visitor: v, mode, isMe, onClose }: { visitor: HubVisitor; mode: Mode; isMe: boolean; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[#2B1E1C]/70 p-4 sm:p-10" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-label={v.name} onClick={(e) => e.stopPropagation()} className="relative flex w-full max-w-xl flex-col items-center gap-4 rounded-3xl bg-white p-8 text-center sm:p-10">
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#FAF4EF] text-2xl">
+          ×
+        </button>
+        <Avatar name={v.name} src={v.avatar?.replace("size=96", "size=512")} size={200} />
+        <h2 className="font-display text-4xl font-bold">{v.name}</h2>
+        <p className="text-[#60514F]">
+          Here since {hm(v.arrivedAt)}
+          {v.guest ? " · guest" : ""}
+        </p>
+        {v.intro ? <p className="max-w-prose whitespace-pre-line text-lg leading-relaxed">{v.intro}</p> : <p className="text-[#60514F]">{v.guest ? "Visiting the hub today." : "No introduction yet."}</p>}
+        {!isMe && <p className="mt-2 w-full rounded-2xl bg-[#FFF0E8] px-5 py-5 font-display text-2xl font-bold text-[#8F2800]">I&apos;m in the space today, come talk to me!</p>}
+        {mode === "me" && v.profileUrl && (
+          <Link href={v.profileUrl} className="font-semibold text-[#B83300]">
+            {isMe ? "Your profile →" : `${v.name.split(" ")[0]}'s profile →`}
+          </Link>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function Upcoming({ data, mode, onClose, onSteward }: { data: HubToday; mode: Mode; onClose: () => void; onSteward: (e: HubEvent) => void }) {
+  const [up, setUp] = useState<HubUpcoming | null>(null)
+  const [onlyOpen, setOnlyOpen] = useState(false)
+  useEffect(() => {
+    fetch("/api/hub/upcoming", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(setUp)
+      .catch(() => setUp({ days: [] }))
+  }, [])
+  const open = up?.days.flatMap((d) => d.events).filter((e) => e.needsSteward && e.endMs > Date.now()).length ?? 0
+  const days = (up?.days ?? []).map((d) => ({ ...d, events: d.events.filter((e) => e.endMs > Date.now() && (!onlyOpen || e.needsSteward)) })).filter((d) => d.events.length)
+  return (
+    <Modal title="All upcoming events" eyebrow="The next two weeks" onClose={onClose} wide>
+      <div role="group" aria-label="Filter" className="flex gap-1 self-start rounded-full bg-[#EFE2D8] p-1">
+        <button type="button" onClick={() => setOnlyOpen(false)} className={`h-11 rounded-full px-4 font-semibold ${onlyOpen ? "" : "bg-white"}`}>
+          All
+        </button>
+        <button type="button" onClick={() => setOnlyOpen(true)} className={`h-11 rounded-full px-4 font-semibold ${onlyOpen ? "bg-white" : ""}`}>
+          Needs a steward · {open}
+        </button>
+      </div>
+      {!up && <p className="text-[#60514F]">Loading…</p>}
+      {up && days.length === 0 && <p className="text-[#60514F]">{onlyOpen ? "Every event has a steward. Thank you!" : "Nothing on in the next two weeks."}</p>}
+      {days.map((d) => (
+        <section key={d.day} className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-[#60514F]">{dayLabel(d.day, data.day)}</h3>
+          {d.events.map((e) => (
+            <article key={e.id} className={`flex flex-wrap items-center gap-4 rounded-2xl p-4 ${e.needsSteward ? "border-2 border-dashed border-[#E0662E] bg-white" : "border-2 border-[#FAF4EF] bg-[#FAF4EF]"} ${e.cancelled ? "opacity-50" : ""}`}>
+              <div className="w-20 shrink-0">
+                <p className="font-display text-xl font-semibold text-[#B83300]">{hm(e.startMs)}</p>
+                <p className="text-sm text-[#60514F]">until {hm(e.endMs)}</p>
+              </div>
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="text-lg font-semibold">{e.title}</p>
+                {e.rooms.length > 0 && <p className="text-sm text-[#60514F]">{e.rooms.join(", ")}</p>}
+                {e.cancelled ? (
+                  <p className="text-sm font-semibold text-[#60514F]">Cancelled</p>
+                ) : e.needsSteward ? (
+                  <p className="text-sm font-semibold text-[#8F2800]">Needs a steward · earns {plural(e.reward, "token")} (1 per hour)</p>
+                ) : (
+                  <p className="text-sm font-semibold text-[#1E5E3E]">Steward: {andList(e.stewards) || "on shift"}</p>
+                )}
+              </div>
+              {e.needsSteward && (mode === "me" ? !!data.me : data.trusted) && (
+                <button type="button" onClick={() => onSteward(e)} className="h-14 shrink-0 rounded-2xl bg-[#FF4C02] px-5 text-lg font-bold text-white">
+                  I&apos;ll steward it
+                </button>
+              )}
+            </article>
+          ))}
+        </section>
+      ))}
+      <Link href="/events" className="self-center font-semibold text-[#B83300]">
+        More on commonshub.brussels/events
+      </Link>
+    </Modal>
+  )
+}
+
+/** Sign up for the shift that covers an event (as /tablet/shifts does): a Discord member, from today's people first. */
+function Steward({ event, data, mode, me, onClose, say, refresh }: { event: HubEvent; data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; say: (t: string) => void; refresh: () => Promise<void> }) {
+  const [people, setPeople] = useState<HubPerson[]>(me ? [me] : [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const who = people[0]
+  const start = `${String(Math.floor(event.shift.start / 60)).padStart(2, "0")}:${String(event.shift.start % 60).padStart(2, "0")}`
+  const sign = async () => {
+    if (!who?.discordId) return
+    setBusy(true)
+    setError(null)
+    const r = await post("/api/tablet/signup", { day: event.shift.day, start: event.shift.start, hours: event.shift.hours, discordUserId: who.discordId })
+    setBusy(false)
+    if (!r.ok) return setError(r.error ?? "Please try again")
+    onClose()
+    say(`Thank you, ${who.name}! You're the steward from ${start}. Check your Discord messages.`)
+    await refresh()
+  }
+  return (
+    <Modal eyebrow="Become the steward" title={event.title} onClose={onClose}>
+      <p className="text-lg text-[#60514F]">
+        {dayLabel(event.shift.day, data.day)}, shift from {start} for {plural(event.shift.hours, "hour")}
+        {event.rooms.length ? ` · ${event.rooms.join(", ")}` : ""} · earns {plural(event.reward, "token")}
+      </p>
+      {mode === "me" ? (
+        !me?.discordId && <p className="font-semibold text-[#B83300]">Sign in with Discord to sign up for shifts from here, or use /shifts.</p>
+      ) : (
+        <>
+          <h3 className="text-lg font-semibold">Who are you?</h3>
+          <PeoplePicker visitors={data.visitors} value={people} onChange={setPeople} guests={false} label="People in the space today." />
+        </>
+      )}
+      {error && <p className="font-semibold text-[#B83300]">{error}</p>}
+      <Big tone="orange" disabled={busy || !who?.discordId} onClick={sign}>
+        {who ? (mode === "me" ? "Sign me up" : `${who.name}, sign me up`) : "Pick your name"}
+      </Big>
+      <p className="text-center text-sm text-[#60514F]">You&apos;ll get a Discord message with the details and a link to cancel.</p>
+    </Modal>
+  )
+}
+
+// ── icons ──
+
+const icon = (d: React.ReactNode) => (
+  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {d}
+  </svg>
+)
+const CalendarIcon = () =>
+  icon(
+    <>
+      <rect x="3" y="4" width="18" height="17" rx="2" />
+      <path d="M8 2v4M16 2v4M3 10h18M9 15l2 2 4-4" />
+    </>,
+  )
+const StarIcon = () => icon(<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />)
+const HeartIcon = () => icon(<path d="M12 21s-7-4.4-9.3-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.3 12C19 16.6 12 21 12 21z" />)

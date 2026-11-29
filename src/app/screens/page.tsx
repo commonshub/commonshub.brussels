@@ -57,7 +57,7 @@ const GROUPS: Array<{ title: string; intro: string; screens: Screen[] }> = [
   {
     title: "The tablet",
     intro: "The community tablet by the door, in portrait.",
-    screens: [{ path: "/tablet", title: "Sign up for a shift", about: "Upcoming events and shifts; sign up with a Discord name or an email.", portrait: true }],
+    screens: [{ path: "/tablet", title: "Today at the Commons Hub", about: "Who is in the space, today's events and shifts, the hub's todos; check in, record a contribution, thank someone.", portrait: true }],
   },
 ]
 

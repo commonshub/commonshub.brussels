@@ -36,7 +36,7 @@ export default async function ShiftCancelledPage({ searchParams }: { searchParam
         </>
       )}
       <p className="mt-6">
-        <Link href="/tablet" className="underline">
+        <Link href="/tablet/shifts" className="underline">
           See the upcoming shifts
         </Link>
       </p>

@@ -1234,7 +1234,7 @@ export function TabletBoard({
   me?: Member;
 }) {
   const personal = !!me;
-  const path = personal ? "/shifts" : "/tablet";
+  const path = personal ? "/shifts" : "/tablet/shifts";
   const router = useRouter();
   const now = useNow(0, 15_000);
   const [open, setOpen] = useState<Slot | null>(null);

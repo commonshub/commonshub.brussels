@@ -46,7 +46,7 @@ export default async function CancelShiftPage({ searchParams }: { searchParams: 
             Cancel this shift
           </button>
           <p className="text-sm text-muted-foreground">
-            Changed your mind? Just close this page. <Link href="/tablet" className="underline">See the upcoming shifts</Link>.
+            Changed your mind? Just close this page. <Link href="/tablet/shifts" className="underline">See the upcoming shifts</Link>.
           </p>
         </form>
       )}
