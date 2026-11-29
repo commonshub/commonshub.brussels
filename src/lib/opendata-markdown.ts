@@ -4,6 +4,7 @@ import { tierDir } from "./data-paths";
 import { annotationsFor, loadOpendataAnnotations } from "./opendata-annotations";
 import { buildOpendataMonthly, opendataCoverage, type OpendataMonth } from "./opendata-monthly";
 import { TOKEN_TERMS } from "./token-terms";
+import { loadProjectAccounts, type ProjectAccounts } from "./project-accounts";
 
 /**
  * Markdown versions of /finance, /economy and /community for agents
@@ -84,6 +85,7 @@ export function financeMarkdown(baseUrl: string): string {
   const { months } = recentMonths(baseUrl);
   const hub = (m: OpendataMonth) => m.money?.byCollective.commonshub;
   const bills = pendingBills();
+  const projects = projectAccountsMarkdown(loadProjectAccounts());
   return `# Commons Hub Brussels — finances
 
 > All community funds are managed transparently. Every euro in and out of the Hub's accounts (KBC bank, Stripe, EURe on Gnosis) is published as open data.
@@ -107,8 +109,27 @@ ${table(
 )}
 
 "bills" are vendor bills dated that month (\`expenses.json\`), "invoiced income" is invoices dated that month (\`customers.json\`); both are accrual figures, unlike the cash flows. Credit notes subtract, so a month's bills can be negative.
-${notes(months, ["money", "expenses", "invoicedIncome"])}${bills ? `\n## Bills still to pay\n\n${n(bills.count)} bills, ${eur(bills.amountDue)} due. List: ${baseUrl}/opendata/latest/pending-bills.json — to help, donate at ${baseUrl}/donate with the bill number as reference.\n` : ""}
+${notes(months, ["money", "expenses", "invoicedIncome"])}${projects}${bills ? `\n## Bills still to pay\n\n${n(bills.count)} bills, ${eur(bills.amountDue)} due. List: ${baseUrl}/opendata/latest/pending-bills.json — to help, donate at ${baseUrl}/donate with the bill number as reference.\n` : ""}
 ${footer(baseUrl, "finance")}`;
+}
+
+/** The total across accounts, split between the Hub (what is left) and each hosted project. */
+export function projectAccountsMarkdown({ total, projects, hub, gap }: ProjectAccounts): string {
+  if (projects.length === 0) return "";
+  return `
+## Balances by project
+
+${table(
+  ["project", "balance", "total in", "total out"],
+  [
+    [`${hub.label} (host, what is left)`, eur(hub.balance), "", ""],
+    ...projects.map((p) => [p.label, eur(p.balance), eur(p.income), eur(p.expenses)]),
+    ["**Total across all accounts**", `**${eur(total)}**`, "", ""],
+  ]
+)}
+
+A project's balance is everything tagged with it minus what it spent, since the beginning; negative means the Hub is fronting it. The Hub's share is what is left of the total across the active accounts. Transactions tagged Commons Hub net to ${eur(hub.taggedNet)}${Math.abs(gap) >= 0.01 ? `; the ${eur(gap)} difference is money the tags do not explain (opening balances, untagged transactions)` : ""}.
+`;
 }
 
 export function economyMarkdown(baseUrl: string): string {
