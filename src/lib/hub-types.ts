@@ -81,6 +81,10 @@ export interface HubToday {
   /** "2026-11-27", Brussels. */
   day: string
   now: number
+  /** Someone is on shift right now: joining them (from the next half hour to the end of their shift). */
+  joinShift?: { day: string; start: number; hours: number; names: string[] }
+  /** Nobody on shift now: starting one from the next half hour. */
+  startShift: { day: string; start: number; hours: number }
   /** Members-only data shown (names, introductions): the paired tablet, or a member signed in. */
   trusted: boolean
   /** On /today: who is looking (every action is theirs, nobody is asked who they are). */

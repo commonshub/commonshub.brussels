@@ -34,15 +34,17 @@ const IDLE_MS = 3 * 60_000
 const POLL_MS = 20_000
 
 type Mode = "tablet" | "me"
+/** What signing up as a steward is for: an event, or a shift under way, or a new one. */
+type StewardTarget = Pick<HubEvent, "title" | "rooms" | "shift" | "reward"> & { eyebrow?: string }
 type Sheet =
   | { kind: "done"; task: HubTask }
   | { kind: "claim"; task: HubTask }
-  | { kind: "add" }
+  | { kind: "add"; title: string }
   | { kind: "contribution" }
   | { kind: "thanks" }
   | { kind: "checkin" }
   | { kind: "events" }
-  | { kind: "steward"; event: HubEvent }
+  | { kind: "steward"; event: StewardTarget }
   | { kind: "profile"; visitor: HubVisitor }
 
 const PALETTE = ["#F6C9A8", "#CFE5C8", "#E8D3F0", "#F3E2A6", "#BFE3E0", "#C8D9F2", "#F2C8D3", "#D6E4C2"]
@@ -110,7 +112,7 @@ function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }
             const p = toPerson(v)
             const selected = on(p)
             return (
-              <button key={v.key} type="button" onClick={() => toggle(p)} aria-pressed={selected} className={`flex min-h-[60px] items-center gap-3 rounded-2xl border-2 px-3 text-left font-semibold ${selected ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-[#EFE2D8] bg-white"}`}>
+              <button key={v.key} type="button" onClick={() => toggle(p)} aria-pressed={selected} className={`press flex min-h-[60px] items-center gap-3 rounded-2xl border-2 px-3 text-left font-semibold ${selected ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-[#EFE2D8] bg-white"}`}>
                 <Avatar name={v.name} src={v.avatar} size={40} />
                 <span className="truncate">{v.name}</span>
               </button>
@@ -178,7 +180,7 @@ function Modal({ title, eyebrow, onClose, children, wide }: { title: string; eye
 function Big({ onClick, disabled, children, tone = "ink" }: { onClick: () => void; disabled?: boolean; children: React.ReactNode; tone?: "ink" | "orange" | "green" | "teal" }) {
   const bg = { ink: "bg-[#2B1E1C]", orange: "bg-[#FF4C02]", green: "bg-[#1E6B45]", teal: "bg-[#104E64]" }[tone]
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`h-16 w-full rounded-2xl px-6 text-xl font-bold text-white disabled:opacity-50 ${bg}`}>
+    <button type="button" onClick={onClick} disabled={disabled} className={`press h-16 w-full rounded-2xl px-6 text-xl font-bold text-white disabled:opacity-50 ${bg}`}>
       {children}
     </button>
   )
@@ -189,7 +191,7 @@ const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="font-
 
 function Chip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={selected} className={`min-h-12 rounded-xl border-2 px-3 font-semibold sm:px-4 ${selected ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-[#EFE2D8] bg-white"}`}>
+    <button type="button" onClick={onClick} aria-pressed={selected} className={`press min-h-12 rounded-xl border-2 px-3 font-semibold sm:px-4 ${selected ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-[#EFE2D8] bg-white"}`}>
       {children}
     </button>
   )
@@ -201,6 +203,9 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
   const [data, setData] = useState(initial)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [newTodo, setNewTodo] = useState("")
+  /** Focused in the same tap that opens a sheet, so the phone's keyboard comes up; the sheet's field then takes the focus. */
+  const primer = useRef<HTMLInputElement>(null)
   const [now, setNow] = useState(initial.now)
   const me = mode === "me" ? data.me : undefined
   const canAct = mode === "me" ? !!me : data.trusted
@@ -211,6 +216,13 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
       const res = await fetch("/api/hub/today", { cache: "no-store" })
       if (res.ok) setData((await res.json()) as HubToday)
     } catch {}
+  }, [])
+
+  useEffect(() => {
+    // iOS Safari applies :active (the buttons' press) only once something listens to touches.
+    const noop = () => {}
+    document.addEventListener("touchstart", noop, { passive: true })
+    return () => document.removeEventListener("touchstart", noop)
   }, [])
 
   useEffect(() => {
@@ -312,7 +324,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
             ) : (
               <ul className="flex flex-col gap-3">
                 {data.events.map((e) => (
-                  <li key={e.id} className={`flex gap-3 ${e.cancelled ? "opacity-50" : ""}`}>
+                  <li key={e.id} className={`flex gap-3 ${e.cancelled || e.endMs <= data.now ? "opacity-50" : ""}`}>
                     <span className="w-14 shrink-0 font-display text-lg font-semibold text-[#B83300]">{hm(e.startMs)}</span>
                     <span className="min-w-0">
                       <span className="block font-semibold">{e.title}</span>
@@ -333,22 +345,26 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
           <Card className="flex flex-col gap-3">
             <H2>On shift today</H2>
             <ShiftsToday data={data} />
-            {data.gaps[0] ? (
+            {canAct ? (
               <button
                 type="button"
                 onClick={() => {
+                  if (data.joinShift) {
+                    const j = data.joinShift
+                    return setSheet({ kind: "steward", event: { eyebrow: "Join the shift", title: `Join ${andList(j.names)}`, rooms: [], shift: j, reward: j.hours * data.rewardPerHour } })
+                  }
                   const g = data.gaps[0]
-                  const e = data.events.find((x) => x.needsSteward && x.startMs < g.endMs && x.endMs > g.startMs)
-                  if (e) setSheet({ kind: "steward", event: e })
-                  else setSheet({ kind: "events" })
+                  const e = g && data.events.find((x) => x.needsSteward && x.startMs < g.endMs && x.endMs > g.startMs)
+                  const shift = g ? g.shift : data.startShift
+                  setSheet({ kind: "steward", event: { eyebrow: "Start a shift", title: e ? e.title : "Steward the hub", rooms: e ? e.rooms : [], shift, reward: shift.hours * data.rewardPerHour } })
                 }}
-                className="mt-auto self-start font-semibold text-[#B83300]"
+                className="press mt-auto self-start rounded-lg font-semibold text-[#B83300]"
               >
-                Take the {hm(data.gaps[0].startMs)} shift →
+                {data.joinShift ? "Join the shift →" : "Start a shift →"}
               </button>
             ) : (
-              <Link href={mode === "me" ? "/shifts" : "/tablet/shifts"} className="mt-auto self-start font-semibold text-[#B83300]">
-                Sign up for a shift →
+              <Link href="/tablet/shifts" className="mt-auto self-start font-semibold text-[#B83300]">
+                See the shifts →
               </Link>
             )}
           </Card>
@@ -361,15 +377,39 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
               <H2>To do</H2>
               <p className="text-[#60514F]">Pick up a task, contribute to the hub, get tokens</p>
             </div>
-            {canAct && (
-              <button type="button" onClick={() => setSheet({ kind: "add" })} className="flex h-12 shrink-0 items-center gap-1 rounded-full border-2 border-[#2B1E1C] px-5 font-semibold">
-                + Add
-              </button>
-            )}
           </div>
           {data.todosUnavailable && <p className="text-[#60514F]">The todo list can&apos;t be reached right now.</p>}
-          {!data.todosUnavailable && data.todos.length === 0 && <p className="py-2 text-[#60514F]">Nothing to do. Add something the hub needs.</p>}
           <ul>
+            {canAct && !data.todosUnavailable && (
+              <li className="border-t border-[#EFE2D8] py-2">
+                <form
+                  className="flex min-h-[56px] items-center gap-4"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (newTodo.trim().length < 3) return
+                    setSheet({ kind: "add", title: newTodo.trim() })
+                  }}
+                >
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[2.5px] border-dashed border-[#C9BDB3] text-xl text-[#8A857D]">
+                    +
+                  </span>
+                  <input
+                    value={newTodo}
+                    onChange={(e) => setNewTodo(e.target.value)}
+                    maxLength={300}
+                    enterKeyHint="done"
+                    aria-label="Add a todo"
+                    placeholder={data.todos.length ? "Add a todo…" : "Nothing to do. Add something the hub needs…"}
+                    className="min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-[#8A857D]"
+                  />
+                  {newTodo.trim().length >= 3 && (
+                    <button type="submit" className="press h-11 shrink-0 rounded-xl bg-[#2B1E1C] px-4 font-semibold text-white">
+                      Add
+                    </button>
+                  )}
+                </form>
+              </li>
+            )}
             {data.todos.map((t) => (
               <li key={t.id} className="flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2">
                 <button
@@ -406,7 +446,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
       {/* The three big actions */}
       <nav aria-label="Actions" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EFE2D8] bg-[#FAF4EF]/95 backdrop-blur">
         <div className="mx-auto grid max-w-4xl grid-cols-3 gap-2 px-4 py-3 sm:gap-3 sm:px-8 sm:py-4">
-          <Link href={mode === "me" ? "/shifts" : "/tablet/shifts"} className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FF4C02] p-2 text-center text-base font-bold leading-tight text-white sm:min-h-[120px] sm:text-xl">
+          <Link href={mode === "me" ? "/shifts" : "/tablet/shifts"} className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FF4C02] p-2 text-center text-base font-bold leading-tight text-white sm:min-h-[120px] sm:text-xl">
             <CalendarIcon />
             <span>
               Sign up
@@ -414,14 +454,14 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
               for a shift
             </span>
           </Link>
-          <button type="button" disabled={!canAct} onClick={() => setSheet({ kind: "contribution" })} className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FFB900] p-2 text-center text-base font-bold leading-tight text-[#2B1E1C] disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
+          <button type="button" disabled={!canAct} onClick={() => (primer.current?.focus(), setSheet({ kind: "contribution" }))} className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FFB900] p-2 text-center text-base font-bold leading-tight text-[#2B1E1C] disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
             <StarIcon />
             <span>
               Record a<br />
               contribution
             </span>
           </button>
-          <button type="button" disabled={!canAct} onClick={() => setSheet({ kind: "thanks" })} className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#104E64] p-2 text-center text-base font-bold leading-tight text-white disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
+          <button type="button" disabled={!canAct} onClick={() => setSheet({ kind: "thanks" })} className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#104E64] p-2 text-center text-base font-bold leading-tight text-white disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
             <HeartIcon />
             <span>
               Thank
@@ -431,6 +471,9 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
           </button>
         </div>
       </nav>
+
+      <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
+      <style>{`.press{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform 80ms ease,filter 80ms ease}.press:active:not(:disabled){transform:scale(.96);filter:brightness(.9)}`}</style>
 
       {toast && (
         <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto max-w-md rounded-2xl bg-[#1E6B45] px-5 py-4 text-center text-lg font-semibold text-white shadow-lg sm:bottom-40">
@@ -463,6 +506,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
           act={act}
           say={say}
           refresh={refresh}
+          onAdded={() => setNewTodo("")}
         />
       )}
     </div>
@@ -479,7 +523,7 @@ function ShiftsToday({ data }: { data: HubToday }) {
     <ul className="flex flex-col gap-2">
       {rows.map((r) =>
         r.kind === "shift" ? (
-          <li key={`s${r.startMs}`} className="flex items-center gap-3 rounded-xl bg-[#E6F3EC] px-3 py-2">
+          <li key={`s${r.startMs}-${r.s.endMs}`} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${r.s.endMs <= data.now ? "bg-[#F1EEE9]" : "bg-[#E6F3EC]"}`}>
             <span className="flex -space-x-2">
               {r.s.people.map((p) => (
                 <Avatar key={p.name} name={p.name} src={p.avatar} size={36} />
@@ -489,6 +533,7 @@ function ShiftsToday({ data }: { data: HubToday }) {
               <span className="block font-semibold">{andList(r.s.people.map((p) => p.name))}</span>
               <span className="block text-sm text-[#1E5E3E]">
                 {hm(r.s.startMs)} – {hm(r.s.endMs)}
+                {r.s.startMs <= data.now && r.s.endMs > data.now ? " · on shift now" : r.s.endMs <= data.now ? " · done, thank you!" : ""}
               </span>
             </span>
           </li>
@@ -664,7 +709,9 @@ function Sheets({
   act,
   say,
   refresh,
+  onAdded,
 }: {
+  onAdded: () => void
   sheet: Sheet
   data: HubToday
   mode: Mode
@@ -676,6 +723,7 @@ function Sheets({
   refresh: () => Promise<void>
 }) {
   const [people, setPeople] = useState<HubPerson[]>([])
+  const [by, setBy] = useState<HubPerson[]>([])
   const [title, setTitle] = useState("")
   const [minutes, setMinutes] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -686,6 +734,7 @@ function Sheets({
     const e = await act(body, done)
     setBusy(false)
     if (e) setError(e)
+    return e
   }
   const err = error && <p className="font-semibold text-[#B83300]">{error}</p>
   const v = data.visitors
@@ -720,26 +769,46 @@ function Sheets({
 
     case "add":
       return (
-        <Modal title="Add a todo" onClose={close}>
-          <label className="flex flex-col gap-2">
-            <span className="text-lg font-semibold">What needs doing?</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="e.g. The dishwasher needs descaling" className="h-14 rounded-xl border-2 border-[#2B1E1C] px-4 text-lg" />
-          </label>
+        <Modal eyebrow="Add a todo" title={sheet.title} onClose={close}>
+          {mode === "tablet" && (
+            <>
+              <h3 className="text-lg font-semibold">
+                Who&apos;s adding it? <span className="font-normal text-[#60514F]">(Optional)</span>
+              </h3>
+              <PeoplePicker visitors={v} value={by} onChange={setBy} label="In the space today" />
+            </>
+          )}
           {mode === "me" ? (
-            <Chip selected={people.length > 0} onClick={() => setPeople(people.length ? [] : [me!])}>
-              I&apos;ll take care of it
-            </Chip>
+            <div className="grid grid-cols-2 gap-2">
+              <Chip selected={people.length > 0} onClick={() => setPeople([me!])}>
+                I&apos;ll do it
+              </Chip>
+              <Chip selected={people.length === 0} onClick={() => setPeople([])}>
+                Leave it open
+              </Chip>
+            </div>
           ) : (
             <>
               <h3 className="text-lg font-semibold">
-                Assign it to someone? <span className="font-normal text-[#60514F]">(Optional)</span>
+                Who&apos;ll do it? <span className="font-normal text-[#60514F]">(Optional)</span>
               </h3>
+              {by[0] && !people.some((p) => samePerson(p, by[0])) && (
+                <Chip selected={false} onClick={() => setPeople([by[0]])}>
+                  {by[0].name}: I&apos;ll do it
+                </Chip>
+              )}
               <PeoplePicker visitors={v} value={people} onChange={setPeople} label="In the space today" />
             </>
           )}
           {err}
-          <Big disabled={busy || title.trim().length < 3} onClick={() => run({ type: "add", title, ...(people[0] ? { assignee: people[0] } : {}) }, "Added to the list. Thank you!")}>
-            Add to the list
+          <Big
+            disabled={busy}
+            onClick={async () => {
+              const failed = await run({ type: "add", title: sheet.title, ...(by[0] ? { by: by[0] } : {}), ...(people[0] ? { assignee: people[0] } : {}) }, "Added to the list. Thank you!")
+              if (!failed) onAdded()
+            }}
+          >
+            {people[0] ? `Add it, ${people[0].name} will do it` : "Add to the list"}
           </Big>
         </Modal>
       )
@@ -751,7 +820,7 @@ function Sheets({
         <Modal eyebrow="Thank you!" title="Record a contribution" onClose={close}>
           <label className="flex flex-col gap-2">
             <span className="text-lg font-semibold">What did you do?</span>
-            <textarea value={title} onChange={(e) => setTitle(e.target.value)} rows={2} maxLength={280} placeholder="e.g. Cleaned the kitchen after the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
+            <textarea autoFocus value={title} onChange={(e) => setTitle(e.target.value)} rows={2} maxLength={280} placeholder="e.g. Cleaned the kitchen after the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
           </label>
           {open.length > 0 && (
             <div className="flex flex-col gap-2">
@@ -820,7 +889,7 @@ function Sheets({
   }
 }
 
-function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; run: (b: unknown, d: string) => Promise<void>; busy: boolean; error: React.ReactNode; from: HubPerson[]; setFrom: (p: HubPerson[]) => void }) {
+function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; run: (b: unknown, d: string) => Promise<string | null>; busy: boolean; error: React.ReactNode; from: HubPerson[]; setFrom: (p: HubPerson[]) => void }) {
   const [to, setTo] = useState<HubPerson[]>([])
   const [message, setMessage] = useState("")
   const others = me ? data.visitors.filter((v) => !samePerson(toPerson(v), me)) : data.visitors
@@ -934,7 +1003,7 @@ function Upcoming({ data, mode, onClose, onSteward }: { data: HubToday; mode: Mo
 }
 
 /** Sign up for the shift that covers an event (as /tablet/shifts does): a Discord member, from today's people first. */
-function Steward({ event, data, mode, me, onClose, say, refresh }: { event: HubEvent; data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; say: (t: string) => void; refresh: () => Promise<void> }) {
+function Steward({ event, data, mode, me, onClose, say, refresh }: { event: StewardTarget; data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; say: (t: string) => void; refresh: () => Promise<void> }) {
   const [people, setPeople] = useState<HubPerson[]>(me ? [me] : [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -952,7 +1021,7 @@ function Steward({ event, data, mode, me, onClose, say, refresh }: { event: HubE
     await refresh()
   }
   return (
-    <Modal eyebrow="Become the steward" title={event.title} onClose={onClose}>
+    <Modal eyebrow={event.eyebrow ?? "Become the steward"} title={event.title} onClose={onClose}>
       <p className="text-lg text-[#60514F]">
         {dayLabel(event.shift.day, data.day)}, shift from {start} for {plural(event.shift.hours, "hour")}
         {event.rooms.length ? ` · ${event.rooms.join(", ")}` : ""} · earns {plural(event.reward, "token")}
