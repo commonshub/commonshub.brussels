@@ -14,7 +14,12 @@ export interface DoorVisitor {
   avatar: string | null
   /** In with a link someone gave them (a guest pass, a room booking), not as a member. */
   guest: boolean
+  /** Their Discord profile (a member, not the viewer themselves): opens it to send them a message. */
+  profileUrl?: string
 }
+
+/** A member's Discord profile, with its "Message" button: on a phone, the Discord app opens it. */
+export const discordProfileUrl = (userId: string) => `https://discord.com/users/${userId}`
 
 export interface DoorLogEntry {
   timestamp: string
@@ -56,6 +61,7 @@ export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>
       arrivedAt: at,
       avatar: (e.userId && avatars.get(e.userId)) || (isMe ? me!.avatar : null),
       guest: viaLink && !isMe && !/member/i.test(e.reason ?? ""),
+      ...(e.userId && /^\d{5,25}$/.test(e.userId) && !isMe && !(viaLink && !/member/i.test(e.reason ?? "")) ? { profileUrl: discordProfileUrl(e.userId) } : {}),
     })
   }
   return [...byKey.values()].sort((a, b) => a.arrivedAt - b.arrivedAt)

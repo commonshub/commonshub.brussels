@@ -10,7 +10,7 @@ const hm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: 
 
 /**
  * The top of the member dashboard: who the door let in today (members only: the dashboard is),
- * and today's public events at the hub. Refreshed when the member opens the door from the page.
+ * each a link to their Discord profile to message them, and today's public events at the hub. Refreshed when the member opens the door from the page.
  */
 export async function TodayAtTheHub({ me, now = new Date() }: { me: { username: string; avatar: string | null }; now?: Date }) {
   const today = now.toLocaleDateString("en-CA", { timeZone: TZ })
@@ -31,18 +31,16 @@ export async function TodayAtTheHub({ me, now = new Date() }: { me: { username: 
       ) : (
         <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-3">
           {visitors.map((v) => (
-            <li key={`${v.name}-${v.arrivedAt}`} className="flex w-16 flex-col items-center text-center">
-              {v.avatar ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={getProxiedImageUrl(v.avatar)} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
+            <li key={`${v.name}-${v.arrivedAt}`} className="w-16">
+              {v.profileUrl ? (
+                <a href={v.profileUrl} target="_blank" rel="noopener noreferrer" title={`Message ${v.name} on Discord`} className="flex flex-col items-center text-center transition hover:opacity-80">
+                  <Visitor v={v} />
+                </a>
               ) : (
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-lg font-bold text-primary">{v.name.charAt(0).toUpperCase()}</span>
+                <div className="flex flex-col items-center text-center">
+                  <Visitor v={v} />
+                </div>
               )}
-              <span className="mt-1 w-full truncate text-xs font-semibold text-foreground">{v.name}</span>
-              <span className="text-[11px] text-muted-foreground">
-                {v.guest ? "guest · " : ""}
-                {hm(v.arrivedAt)}
-              </span>
             </li>
           ))}
         </ul>
@@ -80,5 +78,24 @@ export async function TodayAtTheHub({ me, now = new Date() }: { me: { username: 
         </ul>
       )}
     </section>
+  )
+}
+
+/** One visitor: avatar (or initial), name, arrival time. */
+function Visitor({ v }: { v: DoorVisitor }) {
+  return (
+    <>
+      {v.avatar ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={getProxiedImageUrl(v.avatar)} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
+      ) : (
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-lg font-bold text-primary">{v.name.charAt(0).toUpperCase()}</span>
+      )}
+      <span className="mt-1 w-full truncate text-xs font-semibold text-foreground">{v.name}</span>
+      <span className="text-[11px] text-muted-foreground">
+        {v.guest ? "guest · " : ""}
+        {hm(v.arrivedAt)}
+      </span>
+    </>
   )
 }
