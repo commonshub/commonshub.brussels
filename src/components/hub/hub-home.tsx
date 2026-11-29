@@ -53,9 +53,13 @@ const tint = (name: string) => PALETTE[[...name].reduce((h, c) => (h * 31 + c.ch
 function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; size?: number }) {
   const [broken, setBroken] = useState(false)
   const img = useRef<HTMLImageElement>(null)
-  // An image that failed before the page came alive fired its error unheard.
+  // An image that failed before the page came alive fired its error unheard: decode() says so
+  // (it waits for one still loading, and only fails for a broken one; Safari reports `complete` too early to trust).
   useEffect(() => {
-    if (img.current?.complete && img.current.naturalWidth === 0) setBroken(true)
+    setBroken(false)
+    img.current?.decode().catch(() => {
+      if (img.current && img.current.naturalWidth === 0) setBroken(true)
+    })
   }, [src])
   const style = { width: size, height: size, fontSize: Math.round(size * 0.4) }
   if (src && !broken) return <img ref={img} src={getProxiedImageUrl(src)} alt="" onError={() => setBroken(true)} className="shrink-0 rounded-full object-cover" style={style} />
@@ -64,6 +68,20 @@ function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; s
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
   )
+}
+
+/** While a modal is open, the page behind stays put: only the modal scrolls. */
+function useScrollLock() {
+  useEffect(() => {
+    const { overflow } = document.body.style
+    const html = document.documentElement.style.overflow
+    document.body.style.overflow = "hidden"
+    document.documentElement.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = overflow
+      document.documentElement.style.overflow = html
+    }
+  }, [])
 }
 
 const toPerson = (v: { discordId?: string; name: string }): HubPerson => (v.discordId ? { discordId: v.discordId, name: v.name } : { name: v.name })
@@ -159,9 +177,10 @@ function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }
 // ── the building blocks ─────────────────────────────────────────────────────
 
 function Modal({ title, eyebrow, onClose, children, wide }: { title: string; eyebrow?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useScrollLock()
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#2B1E1C]/70 sm:items-center sm:p-6" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`flex max-h-[92vh] w-full flex-col gap-5 overflow-y-auto rounded-t-3xl bg-white p-6 text-[#2B1E1C] sm:rounded-3xl sm:p-8 ${wide ? "max-w-3xl" : "max-w-2xl"}`}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-[#2B1E1C]/70 sm:items-center sm:p-6" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`flex max-h-[92dvh] w-full flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-6 text-[#2B1E1C] sm:rounded-3xl sm:p-8 ${wide ? "max-w-3xl" : "max-w-2xl"}`}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             {eyebrow && <p className="text-sm font-semibold uppercase tracking-wider text-[#B83300]">{eyebrow}</p>}
@@ -615,10 +634,11 @@ function Welcome({ data, mode, arrivals, now, closesAt, onClose, onProfile, onCl
     return () => clearInterval(id)
   }, [closesAt])
   const mmss = `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, "0")}`
+  useScrollLock()
   const how = arrivals.length > 1 ? `You both came in at ${hm(arrivals[0].arrivedAt)}` : `Checked in at ${hm(arrivals[0].arrivedAt)}`
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3D302E]/90 p-3 sm:p-8">
-      <section role="dialog" aria-modal="true" aria-label={`Welcome home, ${names}`} className="flex max-h-[96vh] w-full max-w-3xl flex-col gap-5 overflow-y-auto rounded-3xl bg-[#FAF4EF] p-6 sm:p-10">
+      <section role="dialog" aria-modal="true" aria-label={`Welcome home, ${names}`} className="flex max-h-[96dvh] w-full max-w-3xl flex-col gap-5 overflow-y-auto overscroll-contain rounded-3xl bg-[#FAF4EF] p-6 sm:p-10">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="flex">
             {arrivals.map((v, i) => (
@@ -919,19 +939,33 @@ function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { 
 }
 
 function Profile({ visitor: v, mode, isMe, onClose }: { visitor: HubVisitor; mode: Mode; isMe: boolean; onClose: () => void }) {
+  useScrollLock()
+  const [more, setMore] = useState(false)
+  const long = (v.intro?.length ?? 0) > 280
   return (
-    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[#2B1E1C]/70 p-4 sm:p-10" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label={v.name} onClick={(e) => e.stopPropagation()} className="relative flex w-full max-w-xl flex-col items-center gap-4 rounded-3xl bg-white p-8 text-center sm:p-10">
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#FAF4EF] text-2xl">
+    <div className="fixed inset-0 z-[55] flex items-center justify-center overscroll-contain bg-[#2B1E1C]/70 p-4 sm:p-10" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-label={v.name} onClick={(e) => e.stopPropagation()} className="relative flex max-h-[90dvh] w-full max-w-xl flex-col items-center gap-4 overflow-y-auto overscroll-contain rounded-3xl bg-white p-8 text-center sm:p-10">
+        <button type="button" onClick={onClose} aria-label="Close" className="press absolute right-4 top-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#FAF4EF] text-2xl">
           ×
         </button>
-        <Avatar name={v.name} src={v.avatar?.replace("size=96", "size=512")} size={200} />
+        <Avatar name={v.name} src={v.avatar?.replace(/size=\d+/, "size=512")} size={180} />
         <h2 className="font-display text-4xl font-bold">{v.name}</h2>
         <p className="text-[#60514F]">
           Here since {hm(v.arrivedAt)}
           {v.guest ? " · guest" : ""}
         </p>
-        {v.intro ? <p className="max-w-prose whitespace-pre-line text-lg leading-relaxed">{v.intro}</p> : <p className="text-[#60514F]">{v.guest ? "Visiting the hub today." : "No introduction yet."}</p>}
+        {v.intro ? (
+          <div className="flex w-full flex-col items-center gap-2">
+            <p className={`max-w-prose whitespace-pre-line text-lg leading-relaxed ${long && !more ? "line-clamp-5" : ""}`}>{v.intro}</p>
+            {long && (
+              <button type="button" onClick={() => setMore(!more)} className="press rounded-lg px-2 py-1 font-semibold text-[#B83300]">
+                {more ? "View less" : "View more"}
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="text-[#60514F]">{v.guest ? "Visiting the hub today." : "No introduction yet."}</p>
+        )}
         {!isMe && <p className="mt-2 w-full rounded-2xl bg-[#FFF0E8] px-5 py-5 font-display text-2xl font-bold text-[#8F2800]">I&apos;m in the space today, come talk to me!</p>}
         {mode === "me" && v.profileUrl && (
           <Link href={v.profileUrl} className="font-semibold text-[#B83300]">
