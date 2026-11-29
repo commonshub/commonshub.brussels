@@ -10,6 +10,8 @@ import { DOOR_URL } from "./door-link"
 
 export interface DoorVisitor {
   name: string
+  /** Their Discord id, when the door knows it (a member who opened it). */
+  discordId?: string
   /** Milliseconds: when the door first let them in today. */
   arrivedAt: number
   avatar: string | null
@@ -63,6 +65,7 @@ export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>
     const viaLink = e.method === "signature"
     byKey.set(key, {
       name,
+      ...(e.userId && /^\d{5,25}$/.test(e.userId) ? { discordId: e.userId } : {}),
       arrivedAt: at,
       avatar: (e.userId && avatars.get(e.userId)) || (isMe ? me!.avatar : null),
       guest: viaLink && !isMe && !/member/i.test(e.reason ?? ""),

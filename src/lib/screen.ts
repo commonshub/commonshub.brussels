@@ -7,7 +7,7 @@
 
 /** /events/ocd-2026/screen, /contribute/screen, a screen's numbered designs (/contributions/screen/2), and the community tablet (/tablet): no site header or footer. */
 export function isScreenRoute(pathname: string | null | undefined): boolean {
-  return !!pathname && (/\/screen(?:\/\d+)?\/?$/.test(pathname) || /^\/tablet\/?$/.test(pathname))
+  return !!pathname && (/\/screen(?:\/\d+)?\/?$/.test(pathname) || /^\/tablet(?:\/shifts)?\/?$/.test(pathname))
 }
 
 /** "14:05", the hub's local time. */

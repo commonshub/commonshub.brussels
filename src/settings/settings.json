@@ -627,5 +627,11 @@
     "timeTokensPerMonth": 2,
     "transferMessage": "Donation",
     "crateTransferMessage": "Donation"
+  },
+  "hub": {
+    "tasklistId": "6f7cf80285ed0540",
+    "tasklistName": "Commons Hub",
+    "tasklistRelays": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub"],
+    "welcomeMinutes": 5
   }
 }

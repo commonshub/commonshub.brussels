@@ -1,0 +1,45 @@
+/**
+ * @jest-environment node
+ */
+import { describe, expect, jest, test } from "@jest/globals"
+
+// What hub-today reads from the outside world is not needed for these rules.
+jest.mock("@/lib/day-data", () => ({ lookupMember: async () => null }))
+jest.mock("@/lib/door-today", () => ({ loadDoorVisitors: async () => [] }))
+jest.mock("@/lib/hub-checkins", () => ({ checkInsOn: async () => [] }))
+jest.mock("@/lib/hub-tasklist", () => ({ loadTasks: async () => [], TASKLIST_URL: "" }))
+jest.mock("@/lib/tablet-data", () => ({ loadTablet: async () => ({ days: [] }), readIntro: () => undefined }))
+jest.mock("@/lib/shifts-service", () => ({ REWARD_PER_HOUR: 1 }))
+
+import type { TabletBooking, TabletDay } from "@/lib/tablet"
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { brusselsMs } = require("@/lib/events-board-format") as typeof import("@/lib/events-board-format")
+const { gapsOf, toEvent } = require("@/lib/hub-today") as typeof import("@/lib/hub-today")
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+const day = "2026-11-27"
+const at = (hhmm: string) => brusselsMs(day, hhmm)
+const booking = (id: string, from: string, to: string, extra: Partial<TabletBooking> = {}): TabletBooking => ({ id, title: id, rooms: ["Angel Room"], startMs: at(from), endMs: at(to), ...extra })
+const shift = (from: string, to: string, name: string) => ({ startMs: at(from), endMs: at(to), people: [{ id: name, name }], ids: [name] })
+
+describe("Today at the Commons Hub: what needs a steward", () => {
+  const d: TabletDay = {
+    day,
+    bookings: [booking("Workshop", "10:00", "12:00"), booking("Rental", "16:00", "19:00"), booking("Dinner", "18:30", "21:00"), booking("Off", "13:00", "14:00", { title: "Off (cancelled)", cancelled: true })],
+    shifts: [shift("09:30", "12:30", "Ana")],
+  }
+
+  test("an event covered by a shift has its steward; one without needs one, and says what the shift earns", () => {
+    const [workshop, rental] = d.bookings.map((b) => toEvent(b, d))
+    expect(workshop).toMatchObject({ needsSteward: false, stewards: ["Ana"], booking: true })
+    expect(rental).toMatchObject({ needsSteward: true, stewards: [], shift: { day, start: 15 * 60 + 30, hours: 4 } })
+    expect(rental.reward).toBe(4)
+    expect(toEvent(d.bookings[3], d)).toMatchObject({ needsSteward: false, cancelled: true })
+  })
+
+  test("the gaps of the day, merged when they touch, cancelled bookings left out", () => {
+    const gaps = gapsOf(d)
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]).toMatchObject({ startMs: at("16:00"), endMs: at("21:00"), why: "Rental at 16:00" })
+  })
+})
