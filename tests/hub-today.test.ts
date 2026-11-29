@@ -14,7 +14,7 @@ jest.mock("@/lib/shifts-service", () => ({ REWARD_PER_HOUR: 1 }))
 import type { TabletBooking, TabletDay } from "@/lib/tablet"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { brusselsMs } = require("@/lib/events-board-format") as typeof import("@/lib/events-board-format")
-const { gapsOf, toEvent } = require("@/lib/hub-today") as typeof import("@/lib/hub-today")
+const { gapsOf, shiftFrom, toEvent } = require("@/lib/hub-today") as typeof import("@/lib/hub-today")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const day = "2026-11-27"
@@ -30,16 +30,24 @@ describe("Today at the Commons Hub: what needs a steward", () => {
   }
 
   test("an event covered by a shift has its steward; one without needs one, and says what the shift earns", () => {
-    const [workshop, rental] = d.bookings.map((b) => toEvent(b, d))
+    const [workshop, rental] = d.bookings.map((b) => toEvent(b, d, at("08:00")))
     expect(workshop).toMatchObject({ needsSteward: false, stewards: ["Ana"], booking: true })
     expect(rental).toMatchObject({ needsSteward: true, stewards: [], shift: { day, start: 15 * 60 + 30, hours: 4 } })
     expect(rental.reward).toBe(4)
-    expect(toEvent(d.bookings[3], d)).toMatchObject({ needsSteward: false, cancelled: true })
+    expect(toEvent(d.bookings[3], d, at("08:00"))).toMatchObject({ needsSteward: false, cancelled: true })
   })
 
   test("the gaps of the day, merged when they touch, cancelled bookings left out", () => {
-    const gaps = gapsOf(d)
+    const gaps = gapsOf(d, at("08:00"))
     expect(gaps).toHaveLength(1)
     expect(gaps[0]).toMatchObject({ startMs: at("16:00"), endMs: at("21:00"), why: "Rental at 16:00" })
+  })
+
+  test("once a stretch has begun, what is left of it, from the next half hour", () => {
+    const [gap] = gapsOf(d, at("17:10"))
+    expect(gap).toMatchObject({ startMs: at("17:10"), endMs: at("21:00") })
+    expect(gap.shift).toMatchObject({ start: 17 * 60 + 30, hours: 4 })
+    expect(gapsOf(d, at("21:30"))).toHaveLength(0)
+    expect(shiftFrom({ startMs: at("16:00"), endMs: at("19:00") }, at("08:00"))).toEqual({ start: 15 * 60 + 30, hours: 4 })
   })
 })
