@@ -10,7 +10,7 @@ const hm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: 
 
 /**
  * The top of the member dashboard: who the door let in today (members only: the dashboard is),
- * each a link to their Discord profile to message them, and today's public events at the hub. Refreshed when the member opens the door from the page.
+ * each a link to their profile (to message them on Discord), and today's public events at the hub. Refreshed when the member opens the door from the page.
  */
 export async function TodayAtTheHub({ me, now = new Date() }: { me: { username: string; avatar: string | null }; now?: Date }) {
   const today = now.toLocaleDateString("en-CA", { timeZone: TZ })
@@ -33,9 +33,9 @@ export async function TodayAtTheHub({ me, now = new Date() }: { me: { username: 
           {visitors.map((v) => (
             <li key={`${v.name}-${v.arrivedAt}`} className="w-16">
               {v.profileUrl ? (
-                <a href={v.profileUrl} target="_blank" rel="noopener noreferrer" title={`Message ${v.name} on Discord`} className="flex flex-col items-center text-center transition hover:opacity-80">
+                <Link href={v.profileUrl} title={`${v.name}'s profile`} className="flex flex-col items-center text-center transition hover:opacity-80">
                   <Visitor v={v} />
-                </a>
+                </Link>
               ) : (
                 <div className="flex flex-col items-center text-center">
                   <Visitor v={v} />

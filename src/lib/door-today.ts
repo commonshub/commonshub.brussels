@@ -5,6 +5,7 @@
  * one. For the member dashboard, after a member opens the door.
  */
 
+import { readTierJson } from "./dataset"
 import { DOOR_URL } from "./door-link"
 
 export interface DoorVisitor {
@@ -14,7 +15,11 @@ export interface DoorVisitor {
   avatar: string | null
   /** In with a link someone gave them (a guest pass, a room booking), not as a member. */
   guest: boolean
-  /** Their Discord profile (a member, not the viewer themselves): opens it to send them a message. */
+  /**
+   * Where tapping them goes (a member, not the viewer themselves): their profile on the site, with
+   * a button to message them on Discord: /members/<username>, or /members/<Discord id> for a member
+   * without a profile yet.
+   */
   profileUrl?: string
 }
 
@@ -45,7 +50,7 @@ export function avatarsFromHome(html: string): Map<string, string> {
  * opened from the website is logged under their username by a signed link:
  * `me` lets them show with their own avatar.
  */
-export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>, now: Date, me?: { username: string; avatar: string | null }): DoorVisitor[] {
+export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>, now: Date, me?: { username: string; avatar: string | null }, profiles: Map<string, string> = new Map()): DoorVisitor[] {
   const today = day(now.getTime())
   const byKey = new Map<string, DoorVisitor>()
   for (const e of log) {
@@ -61,7 +66,7 @@ export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>
       arrivedAt: at,
       avatar: (e.userId && avatars.get(e.userId)) || (isMe ? me!.avatar : null),
       guest: viaLink && !isMe && !/member/i.test(e.reason ?? ""),
-      ...(e.userId && /^\d{5,25}$/.test(e.userId) && !isMe && !(viaLink && !/member/i.test(e.reason ?? "")) ? { profileUrl: discordProfileUrl(e.userId) } : {}),
+      ...(e.userId && /^\d{5,25}$/.test(e.userId) && !isMe && !(viaLink && !/member/i.test(e.reason ?? "")) ? { profileUrl: `/members/${encodeURIComponent(profiles.get(e.userId) ?? e.userId)}` } : {}),
     })
   }
   return [...byKey.values()].sort((a, b) => a.arrivedAt - b.arrivedAt)
@@ -79,5 +84,11 @@ export async function loadDoorVisitors(me?: { username: string; avatar: string |
   ])
   // The log is oldest first; the first entry of the day is the arrival.
   const sorted = [...(log.granted ?? [])].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-  return todaysVisitors(sorted, avatarsFromHome(home), now, me)
+  return todaysVisitors(sorted, avatarsFromHome(home), now, me, memberProfiles())
+}
+
+/** The members with a profile on the site, by Discord id: their username (/members/<username>). */
+function memberProfiles(): Map<string, string> {
+  const list = readTierJson<{ contributors?: Array<{ id?: string; username?: string; profile?: { username?: string } }> }>("public", "contributors.json")?.contributors ?? []
+  return new Map(list.flatMap((c) => (c.id && (c.profile?.username ?? c.username) ? [[c.id, (c.profile?.username ?? c.username)!] as [string, string]] : [])))
 }

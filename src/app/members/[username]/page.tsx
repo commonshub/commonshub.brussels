@@ -1,6 +1,6 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Calendar, ArrowLeft, Heart, Coins } from "lucide-react";
+import { Calendar, ArrowLeft, Heart, Coins, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import settings from "@/settings/settings.json";
 import MemberNotFound from "./not-found";
@@ -9,7 +9,10 @@ import { MemberBalance } from "@/components/member-balance";
 import { MemberProfileContent } from "@/components/member-profile-content";
 import fs from "fs";
 import path from "path";
+import { auth } from "@/auth";
 import { isMember } from "@/lib/admin-check";
+import { lookupMember } from "@/lib/day-data";
+import { discordProfileUrl } from "@/lib/door-today";
 import { tierDir } from "@/lib/data-paths";
 import { SignInPrompt } from "@/components/day/sign-in-prompt";
 import { listPages } from "@/lib/member-pages";
@@ -168,8 +171,12 @@ export const dynamic = 'force-dynamic';
 export default async function MemberProfilePage({ params }: MemberPageProps) {
   const { username } = await params;
   const viewerIsMember = await isMember();
+  // Signed in with Discord (not themselves): a button to message them there.
+  const viewerDiscordId = (await auth())?.user?.discordId;
   const data = viewerIsMember ? getMemberData(username) : null;
-  const publicMember = data?.member ?? getPublicMember(username);
+  // A member with no profile yet (no contribution), by Discord id: for members only, from Discord.
+  const byId = !data && viewerIsMember && /^\d{5,25}$/.test(username) ? await lookupMember(username) : null;
+  const publicMember = data?.member ?? getPublicMember(username) ?? (byId ? { id: byId.id, username: byId.username ?? byId.id, displayName: byId.name, avatar: byId.avatar ?? null, contributionCount: 0, joinedAt: null } : null);
 
   if (!publicMember) {
     return <MemberNotFound />;
@@ -227,6 +234,15 @@ export default async function MemberProfilePage({ params }: MemberPageProps) {
               </div>
             )}
 
+            {viewerDiscordId && viewerDiscordId !== member.id && /^\d{5,25}$/.test(member.id) && (
+              <Button asChild className="mt-5 gap-2 rounded-full">
+                <a href={discordProfileUrl(member.id)} target="_blank" rel="noopener noreferrer">
+                  <MessageCircle className="h-4 w-4" />
+                  Send {member.displayName.split(" ")[0]} a message
+                </a>
+              </Button>
+            )}
+
             <MemberBalance userId={member.id} />
           </div>
 
@@ -263,6 +279,7 @@ export default async function MemberProfilePage({ params }: MemberPageProps) {
             <SignInPrompt>Members can see {member.displayName}&apos;s introduction, contributions and photos.</SignInPrompt>
           )}
 
+          {!viewerDiscordId && (
           <div className="mt-8 flex justify-center">
             <Button asChild variant="outline">
               <a
@@ -274,6 +291,7 @@ export default async function MemberProfilePage({ params }: MemberPageProps) {
               </a>
             </Button>
           </div>
+          )}
         </div>
       </div>
     </main>
