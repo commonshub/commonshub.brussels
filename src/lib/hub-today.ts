@@ -19,7 +19,7 @@ import { checkInsOn } from "./hub-checkins"
 import { loadTasks, TASKLIST_URL } from "./hub-tasklist"
 import { andList, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
 import { REWARD_PER_HOUR } from "./shifts-service"
-import { shiftFor, uncovered, type TabletBooking, type TabletDay } from "./tablet"
+import { SHIFT_LEAD_MINUTES, shiftFor, START_STEP, uncovered, type TabletBooking, type TabletDay } from "./tablet"
 import { loadTablet, readIntro } from "./tablet-data"
 
 const TZ = "Europe/Brussels"
@@ -38,10 +38,21 @@ function contributors(): Map<string, Contributor> {
   return new Map((readTierJson<{ contributors?: Contributor[] }>("public", "contributors.json")?.contributors ?? []).map((c) => [c.id, c]))
 }
 
+/**
+ * The shift to offer for what is left of a stretch of time: as the tablet
+ * offers it (half an hour before, up to four hours), but never starting in the
+ * past: once it has begun, from the next half hour.
+ */
+export function shiftFrom(w: { startMs: number; endMs: number }, now = Date.now()): { start: number; hours: number } {
+  if (w.startMs - SHIFT_LEAD_MINUTES * 60_000 >= now) return shiftFor(w)
+  const next = Math.ceil(now / (START_STEP * 60_000)) * START_STEP * 60_000
+  return shiftFor({ startMs: next + SHIFT_LEAD_MINUTES * 60_000, endMs: Math.max(w.endMs, next + 3_600_000) })
+}
+
 /** A booking as the hub screen shows it, with who stewards it. */
-export function toEvent(b: TabletBooking, day: TabletDay): HubEvent {
+export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): HubEvent {
   const during = day.shifts.filter((s) => s.startMs < b.endMs && s.endMs > b.startMs)
-  const shift = shiftFor(b)
+  const shift = shiftFrom(uncovered(b, day.shifts) ?? b, now)
   return {
     id: b.id,
     title: b.title,
@@ -58,19 +69,23 @@ export function toEvent(b: TabletBooking, day: TabletDay): HubEvent {
 }
 
 /** The parts of today that need a steward and have none, merged when they touch. */
-export function gapsOf(day: TabletDay): HubGap[] {
+export function gapsOf(day: TabletDay, now = Date.now()): HubGap[] {
   const out: HubGap[] = []
   for (const b of day.bookings) {
     if (b.cancelled) continue
-    const gap = uncovered(b, day.shifts)
-    if (!gap) continue
+    const found = uncovered(b, day.shifts)
+    if (!found || found.endMs <= now) continue
+    // What is left of it: a stretch that began this morning needs someone from now on.
+    const gap = { startMs: Math.max(found.startMs, now), endMs: found.endMs }
     const last = out.at(-1)
     if (last && gap.startMs <= last.endMs) {
       last.endMs = Math.max(last.endMs, gap.endMs)
       continue
     }
-    out.push({ ...gap, why: `${b.title} at ${hm(b.startMs)}`, shift: { day: day.day, ...shiftFor(gap) } })
+    out.push({ ...gap, why: `${b.title} at ${hm(b.startMs)}`, shift: { day: day.day, start: 0, hours: 0 } })
   }
+  // The shift to offer, for each whole gap once merged.
+  for (const g of out) g.shift = { day: day.day, ...shiftFrom(g, now) }
   return out
 }
 
@@ -137,9 +152,9 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
     ...(opts.me ? { me: opts.me } : {}),
     visitors: opts.trusted ? visitors : [],
     peopleCount: visitors.length,
-    events: today.bookings.map((b) => toEvent(b, today)),
+    events: today.bookings.map((b) => toEvent(b, today, now.getTime())),
     shifts,
-    gaps: gapsOf(today),
+    gaps: gapsOf(today, now.getTime()),
     todos: tasks.t.filter((t) => !t.done).sort((a, b) => a.createdAt - b.createdAt),
     // Done today (in Brussels), latest first.
     doneToday: tasks.t.filter((t) => t.done && !!t.doneAt && dayKey(t.doneAt) === day).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)),
@@ -155,7 +170,7 @@ export async function loadHubUpcoming(opts: { trusted: boolean; now?: Date }): P
   const now = (opts.now ?? new Date()).getTime()
   const tier = opts.trusted ? "members" : "public"
   const weeks = await Promise.all([loadTablet(0, now, tier), loadTablet(1, now, tier)])
-  const days = weeks.flatMap((w) => w.days).map((d) => ({ day: d.day, events: d.bookings.map((b) => toEvent(b, d)) }))
+  const days = weeks.flatMap((w) => w.days).map((d) => ({ day: d.day, events: d.bookings.map((b) => toEvent(b, d, now)) }))
   return { days: days.filter((d) => d.events.length) }
 }
 
