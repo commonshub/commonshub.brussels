@@ -418,7 +418,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
                     maxLength={300}
                     enterKeyHint="done"
                     aria-label="Add a todo"
-                    placeholder={data.todos.length ? "Add a todo…" : "Nothing to do. Add something the hub needs…"}
+                    placeholder="Add a new todo"
                     className="min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-[#8A857D]"
                   />
                   {newTodo.trim().length >= 3 && (

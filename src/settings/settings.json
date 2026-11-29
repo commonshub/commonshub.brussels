@@ -632,6 +632,10 @@
     "tasklistId": "6f7cf80285ed0540",
     "tasklistName": "Commons Hub",
     "tasklistRelays": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub"],
-    "welcomeMinutes": 5
+    "welcomeMinutes": 5,
+    "recurringTodos": [
+      { "weekdays": [0], "from": "08:00", "title": "Put out the trash after 6pm: white and blue bags" },
+      { "weekdays": [3], "from": "08:00", "title": "Put out the trash after 6pm: white, orange and yellow bags" }
+    ]
   }
 }
