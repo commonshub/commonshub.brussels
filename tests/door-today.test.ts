@@ -30,6 +30,17 @@ describe("todaysVisitors", () => {
     ])
   })
 
+  test("members link to their Discord profile (to message them); guests and me don't", () => {
+    const vs = todaysVisitors(log, new Map(), new Date("2026-10-26T12:00:00Z"), { username: "xdamman", avatar: null })
+    expect(vs.map((v) => [v.name, v.profileUrl])).toEqual([
+      ["Leen", "https://discord.com/users/618897639836090398"],
+      ["Leo", undefined],
+      ["xdamman", undefined],
+    ])
+    const signedGuest = todaysVisitors([{ timestamp: "2026-10-26T09:00:00Z", status: "granted", name: "Guest", method: "signature", userId: "618897639836090398", reason: "Guest pass" }], new Map(), new Date("2026-10-26T12:00:00Z"))
+    expect(signedGuest[0].profileUrl).toBeUndefined()
+  })
+
   test("21:30 UTC on the 25th is already the 26th in Brussels in summer time", () => {
     const vs = todaysVisitors([{ timestamp: "2026-06-25T22:30:00Z", status: "granted", name: "Early", userId: "9" }], new Map(), new Date("2026-06-26T08:00:00Z"))
     expect(vs.map((v) => v.name)).toEqual(["Early"])
