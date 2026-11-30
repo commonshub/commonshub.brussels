@@ -38,7 +38,7 @@ export default async function CollectivesPage() {
           <CardTitle className="text-xl">All collectives</CardTitle>
           <CardDescription>Largest income first. Amounts in euros (EUR, EURe and EURb together).</CardDescription>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
+        <CardContent className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
