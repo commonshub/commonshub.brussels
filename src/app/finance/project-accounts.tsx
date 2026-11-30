@@ -23,7 +23,7 @@ export function ProjectAccountsSection({ data }: { data: ProjectAccounts }) {
           what is left of the total. A negative balance is money the Hub is fronting.
         </CardDescription>
       </CardHeader>
-      <CardContent className="overflow-x-auto p-0">
+      <CardContent className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -35,11 +35,11 @@ export function ProjectAccountsSection({ data }: { data: ProjectAccounts }) {
           </TableHeader>
           <TableBody>
             <TableRow className="group">
-              <TableCell className="font-medium">
-                <Link href={`/collectives/${hub.key}`} className="text-primary underline-offset-2 group-hover:underline">
+              <TableCell className="whitespace-normal font-medium">
+                <Link href={`/collectives/${hub.key}`} className="underline-offset-2 group-hover:underline">
                   {hub.label}
                 </Link>
-                <span className="ml-2 text-xs text-muted-foreground">host, what is left</span>
+                <span className="block text-xs font-normal text-muted-foreground sm:ml-2 sm:inline">host, what is left</span>
               </TableCell>
               <TableCell className={amountClass(hub.balance)}>{eur(hub.balance)}</TableCell>
               <TableCell className="hidden sm:table-cell" />
@@ -47,8 +47,8 @@ export function ProjectAccountsSection({ data }: { data: ProjectAccounts }) {
             </TableRow>
             {projects.map((p) => (
               <TableRow key={p.key} className="group">
-                <TableCell className="font-medium">
-                  <Link href={`/collectives/${encodeURIComponent(p.key)}`} className="text-primary underline-offset-2 group-hover:underline">
+                <TableCell className="whitespace-normal font-medium">
+                  <Link href={`/collectives/${encodeURIComponent(p.key)}`} className="underline-offset-2 group-hover:underline">
                     {p.label}
                   </Link>
                 </TableCell>
@@ -60,7 +60,7 @@ export function ProjectAccountsSection({ data }: { data: ProjectAccounts }) {
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell>Total across all accounts</TableCell>
+              <TableCell className="whitespace-normal">Total across all accounts</TableCell>
               <TableCell className="text-right tabular-nums">
                 {eur(total)} {reconciled ? <span title="The rows add up to the total">✓</span> : null}
               </TableCell>
@@ -69,7 +69,7 @@ export function ProjectAccountsSection({ data }: { data: ProjectAccounts }) {
             </TableRow>
           </TableFooter>
         </Table>
-        <p className="px-4 py-3 text-xs text-muted-foreground">
+        <p className="pt-3 text-xs text-muted-foreground">
           Transactions tagged Commons Hub net to {eur(hub.taggedNet)}
           {Math.abs(gap) >= 0.01 ? (
             <>
