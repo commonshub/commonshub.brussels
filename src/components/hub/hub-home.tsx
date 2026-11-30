@@ -47,6 +47,7 @@ type Sheet =
   | { kind: "event"; event: HubEvent; from?: "events" }
   | { kind: "steward"; event: StewardTarget }
   | { kind: "profile"; visitor: HubVisitor }
+  | { kind: "pair" }
 
 const PALETTE = ["#F6C9A8", "#CFE5C8", "#E8D3F0", "#F3E2A6", "#BFE3E0", "#C8D9F2", "#F2C8D3", "#D6E4C2"]
 const tint = (name: string) => PALETTE[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length]
@@ -257,7 +258,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
     const touch = () => (lastTouch.current = Date.now())
     window.addEventListener("pointerdown", touch)
     const id = setInterval(() => {
-      if (Date.now() - lastTouch.current > IDLE_MS) setSheet((s) => (s && s.kind !== "profile" ? null : s))
+      if (Date.now() - lastTouch.current > IDLE_MS) setSheet((s) => (s && s.kind !== "profile" && s.kind !== "pair" ? null : s))
     }, 10_000)
     navigator.serviceWorker?.register("/tablet-sw.js", { scope: "/tablet" }).catch(() => {})
     if (data.trusted) fetch("/api/tablet/renew", { method: "POST" }).catch(() => {})
@@ -320,6 +321,11 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
             <p className="text-[#60514F]">
               {data.peopleCount ? `${plural(data.peopleCount, "person", "people")} came in today.` : "Nobody has come in yet today."}
               <span className="block text-sm">Names and photos show on the hub&apos;s tablet, and to members who are signed in.</span>
+              {mode === "tablet" && (
+                <button type="button" onClick={() => setSheet({ kind: "pair" })} className="press mt-3 flex h-12 items-center rounded-full border-2 border-[#2B1E1C] px-5 font-semibold text-[#2B1E1C]">
+                  Pair this tablet
+                </button>
+              )}
             </p>
           ) : data.visitors.length === 0 ? (
             <p className="text-[#60514F]">Nobody has come in yet today.</p>
@@ -927,6 +933,9 @@ function Sheets({
 
     case "steward":
       return <Steward event={sheet.event} data={data} mode={mode} me={me} onClose={close} say={say} refresh={refresh} />
+
+    case "pair":
+      return <Pair onClose={close} />
   }
 }
 
@@ -995,6 +1004,62 @@ function Profile({ visitor: v, mode, isMe, onClose }: { visitor: HubVisitor; mod
         )}
       </section>
     </div>
+  )
+}
+
+/**
+ * Pairing this tablet from a steward's phone (lib/tablet-pairing), as on
+ * /tablet/shifts: a QR code and a 6-digit code; once approved on the phone,
+ * the page reloads trusted. Nobody signs in on the tablet itself.
+ */
+function Pair({ onClose }: { onClose: () => void }) {
+  const [pairing, setPairing] = useState<{ id: string; code: string; qrSvg: string } | null>(null)
+  const [state, setState] = useState<"loading" | "waiting" | "expired" | "error">("loading")
+  const start = useCallback(() => {
+    setState("loading")
+    fetch("/api/tablet/pair", { method: "POST" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((p: { id: string; code: string; qrSvg: string }) => (setPairing(p), setState("waiting")))
+      .catch(() => setState("error"))
+  }, [])
+  useEffect(start, [start])
+  useEffect(() => {
+    if (state !== "waiting" || !pairing) return
+    const id = setInterval(() => {
+      fetch(`/api/tablet/pair?id=${encodeURIComponent(pairing.id)}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d: { status: string }) => {
+          if (d.status === "approved") window.location.assign("/tablet")
+          else if (d.status === "expired") setState("expired")
+        })
+        .catch(() => {})
+    }, 2_000)
+    return () => clearInterval(id)
+  }, [state, pairing])
+  return (
+    <Modal title="Pair this tablet" eyebrow="Stewards" onClose={onClose}>
+      <p className="text-lg text-[#60514F]">
+        Scan the code with your phone, signed in as a steward, and approve. Or open commonshub.brussels/tablet/pair and type the code. The tablet then shows who is in the space, booking names and introductions. Only pair the tablet that stays in the hub.
+      </p>
+      {state === "waiting" && pairing && (
+        <div className="flex flex-col items-center gap-4">
+          <div className="h-56 w-56 rounded-2xl bg-white p-2 ring-1 ring-[#EFE2D8] [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: pairing.qrSvg }} />
+          <p className="font-mono text-5xl font-bold tabular-nums tracking-widest">
+            {pairing.code.slice(0, 3)} {pairing.code.slice(3)}
+          </p>
+          <p className="text-[#60514F]">Waiting for a steward to approve…</p>
+        </div>
+      )}
+      {state === "loading" && <p className="text-[#60514F]">One moment…</p>}
+      {(state === "expired" || state === "error") && (
+        <>
+          <p className="font-semibold text-[#8F2800]">{state === "expired" ? "This code has expired." : "Could not start pairing."}</p>
+          <Big tone="orange" onClick={start}>
+            Show a new code
+          </Big>
+        </>
+      )}
+    </Modal>
   )
 }
 
