@@ -15,10 +15,10 @@ import { readTierJson } from "./dataset"
 import { lookupMember } from "./day-data"
 import { loadDoorVisitors } from "./door-today"
 import { brusselsMs, dayKey } from "./events-board-format"
-import { checkInsOn } from "./hub-checkins"
+import { checkInsOn, checkOutsOn } from "./hub-checkins"
 import { RECURRING, staleRecurring } from "./hub-recurring"
 import { loadTasks, TASKLIST_URL } from "./hub-tasklist"
-import { andList, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
+import { andList, personKey, stillHere, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
 import { REWARD_PER_HOUR } from "./shifts-service"
 import { minutesOf, SHIFT_LEAD_MINUTES, shiftFor, START_STEP, uncovered, type TabletBooking, type TabletDay } from "./tablet"
 import { loadTablet, readIntro } from "./tablet-data"
@@ -128,7 +128,9 @@ async function member(id: string) {
 
 /** Today's visitors: the door's, then who checked in on the tablet; each person once, at their first arrival. */
 async function visitorsToday(day: string, now: Date, withIntros: boolean): Promise<HubVisitor[]> {
-  const [door, checkIns] = await Promise.all([loadDoorVisitors(undefined, now).catch(() => []), checkInsOn(day).catch(() => [])])
+  const [door, checkIns, outs] = await Promise.all([loadDoorVisitors(undefined, now).catch(() => []), checkInsOn(day).catch(() => []), checkOutsOn(day).catch(() => new Map<string, number>())])
+  const lastSeen = new Map<string, number>()
+  const seen = (key: string, at: number) => lastSeen.set(key, Math.max(lastSeen.get(key) ?? 0, at))
   const people = contributors()
   const byKey = new Map<string, HubVisitor>()
   const add = (v: HubVisitor) => {
@@ -137,11 +139,13 @@ async function visitorsToday(day: string, now: Date, withIntros: boolean): Promi
     else if (v.arrivedAt < prev.arrivedAt) byKey.set(v.key, { ...prev, arrivedAt: v.arrivedAt })
   }
   for (const v of door) {
-    const key = v.discordId ? `discord:${v.discordId}` : `guest:${v.name.toLowerCase()}`
+    const key = personKey(v.discordId ? { discordId: v.discordId, name: v.name } : { name: v.name })
+    seen(key, v.lastSeenAt ?? v.arrivedAt)
     add({ key, name: v.name, ...(v.discordId ? { discordId: v.discordId } : {}), avatar: v.avatar, arrivedAt: v.arrivedAt, guest: v.guest, ...(v.profileUrl ? { profileUrl: v.profileUrl } : {}) })
   }
+  for (const c of checkIns) seen(c.key, c.at)
   for (const c of checkIns) add({ key: c.key, name: c.name, ...(c.discordId ? { discordId: c.discordId } : {}), avatar: null, arrivedAt: c.at, guest: !c.discordId })
-  const list = [...byKey.values()].sort((a, b) => a.arrivedAt - b.arrivedAt)
+  const list = stillHere([...byKey.values()], lastSeen, outs).sort((a, b) => a.arrivedAt - b.arrivedAt)
   // Names, avatars and introductions from the community's list, else from Discord.
   await Promise.all(
     list.map(async (v) => {

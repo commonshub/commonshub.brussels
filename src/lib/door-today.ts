@@ -14,6 +14,8 @@ export interface DoorVisitor {
   discordId?: string
   /** Milliseconds: when the door first let them in today. */
   arrivedAt: number
+  /** Milliseconds: when the door last let them in today. */
+  lastSeenAt?: number
   avatar: string | null
   /** In with a link someone gave them (a guest pass, a room booking), not as a member. */
   guest: boolean
@@ -61,7 +63,11 @@ export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>
     if (e.status !== "granted" || !name || !Number.isFinite(at) || day(at) !== today || /^token user$/i.test(name)) continue
     const isMe = !!me && (name === me.username || e.username === me.username)
     const key = e.userId || (isMe ? `me` : name.toLowerCase())
-    if (byKey.has(key)) continue
+    const seen = byKey.get(key)
+    if (seen) {
+      seen.lastSeenAt = Math.max(seen.lastSeenAt ?? seen.arrivedAt, at)
+      continue
+    }
     const viaLink = e.method === "signature"
     byKey.set(key, {
       name,
