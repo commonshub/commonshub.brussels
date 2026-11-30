@@ -70,7 +70,7 @@ export default async function YearlyTransactionsPage({ params }: PageProps) {
           <CardTitle className="text-xl">Transactions</CardTitle>
           <CardDescription>All transactions for {year}</CardDescription>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent>
           <FinanceTransactionTable
             transactions={augmentedTransactions}
             accountAddress=""
