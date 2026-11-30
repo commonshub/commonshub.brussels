@@ -74,3 +74,21 @@ describe("Today at the Commons Hub: what needs a steward", () => {
     expect(joinFrom(at("16:15"), day, at("15:53"))).toBeNull()
   })
 })
+
+describe("stillHere", () => {
+  const { stillHere } = require("../src/lib/hub-types") as typeof import("../src/lib/hub-types")
+  const v = [
+    { key: "discord:1", arrivedAt: 100 },
+    { key: "guest:ana", arrivedAt: 200 },
+  ]
+  it("keeps everyone when nobody checked out", () => {
+    expect(stillHere(v, new Map(), new Map())).toHaveLength(2)
+  })
+  it("drops who checked out after they last came in", () => {
+    expect(stillHere(v, new Map([["discord:1", 150]]), new Map([["discord:1", 300]])).map((x) => x.key)).toEqual(["guest:ana"])
+  })
+  it("shows them again once they come back in, or say they are here again", () => {
+    expect(stillHere(v, new Map([["discord:1", 400]]), new Map([["discord:1", 300]]))).toHaveLength(2)
+    expect(stillHere(v, new Map(), new Map([["discord:1", 0]]))).toHaveLength(2)
+  })
+})

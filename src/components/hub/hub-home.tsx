@@ -30,9 +30,7 @@ const dayLabel = (day: string, today: string) => {
   return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" })
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const IDLE_MS = 3 * 60_000
-/** An event's details close sooner: they are read, not filled in. */
-const EVENT_IDLE_MS = 60_000
+const IDLE_MS = 60_000
 const POLL_MS = 20_000
 
 type Mode = "tablet" | "me"
@@ -61,10 +59,29 @@ function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; s
   // (it waits for one still loading, and only fails for a broken one; Safari reports `complete` too early to trust).
   useEffect(() => {
     setBroken(false)
+    let on = true
     img.current?.decode().catch(() => {
-      if (img.current && img.current.naturalWidth === 0) setBroken(true)
+      // decode() also fails for an image that is merely still loading (a large avatar on the tablet):
+      // ask again with a fresh image, and only give up when that one fails too.
+      if (!on || !src || !img.current || img.current.naturalWidth > 0) return
+      const probe = new Image()
+      probe.onerror = () => on && setBroken(true)
+      probe.src = getProxiedImageUrl(src)
     })
+    return () => {
+      on = false
+    }
   }, [src])
+  // A photo that failed once (a slow connection) gets another chance a few seconds later.
+  useEffect(() => {
+    if (!broken || !src) return
+    const t = setTimeout(() => {
+      const probe = new Image()
+      probe.onload = () => setBroken(false)
+      probe.src = getProxiedImageUrl(src)
+    }, 4000)
+    return () => clearTimeout(t)
+  }, [broken, src])
   const style = { width: size, height: size, fontSize: Math.round(size * 0.4) }
   if (src && !broken) return <img ref={img} src={getProxiedImageUrl(src)} alt="" onError={() => setBroken(true)} className="shrink-0 rounded-full object-cover" style={style} />
   return (
@@ -111,6 +128,10 @@ function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }
   const [q, setQ] = useState("")
   const [found, setFound] = useState<Array<{ id: string; displayName: string; avatar: string | null }>>([])
   const choices = guests ? visitors : visitors.filter((v) => v.discordId)
+  // The name field only shows once "Someone else" is tapped (straight away when there is nobody to tap).
+  const [typing, setTyping] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const showField = typing || choices.length === 0
   const on = (p: HubPerson) => value.some((x) => samePerson(x, p))
   const toggle = (p: HubPerson) => onChange(on(p) ? value.filter((x) => !samePerson(x, p)) : multi ? [...value, p] : [p])
   useEffect(() => {
@@ -140,6 +161,22 @@ function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }
               </button>
             )
           })}
+          <button
+            type="button"
+            aria-expanded={typing}
+            onClick={() => {
+              setTyping(!typing)
+              if (typing) setQ("")
+              // Focus within the tap, so the tablet's keyboard opens.
+              else setTimeout(() => field.current?.focus(), 0)
+            }}
+            className={`press flex min-h-[60px] items-center gap-3 rounded-2xl border-2 px-3 text-left font-semibold ${typing ? "border-[#2B1E1C] bg-[#FAF4EF]" : "border-dashed border-[#D9C7BA] bg-white"}`}
+          >
+            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EFE2D8] text-lg font-semibold text-[#60514F]">
+              ?
+            </span>
+            <span className="truncate">Someone else</span>
+          </button>
         </div>
       )}
       {extra.length > 0 && (
@@ -153,21 +190,23 @@ function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }
           ))}
         </div>
       )}
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-semibold">Someone else</span>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name" className="h-14 rounded-xl border-2 border-[#EFE2D8] px-4 text-lg outline-none focus:border-[#2B1E1C]" />
-      </label>
-      {q.trim().length >= 2 && (
+      {showField && (
+        <label className="flex flex-col gap-1.5">
+          <span className={choices.length ? "sr-only" : "text-sm font-semibold"}>Their name</span>
+          <input ref={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name" className="h-14 rounded-xl border-2 border-[#EFE2D8] px-4 text-lg outline-none focus:border-[#2B1E1C]" />
+        </label>
+      )}
+      {showField && q.trim().length >= 2 && (
         <div role="listbox" className="flex flex-col overflow-hidden rounded-xl border-2 border-[#EFE2D8]">
           {found.map((m) => (
-            <button key={m.id} type="button" role="option" aria-selected={on({ discordId: m.id, name: m.displayName })} onClick={() => (toggle({ discordId: m.id, name: m.displayName }), setQ(""))} className="flex h-14 items-center gap-3 border-b border-[#EFE2D8] bg-white px-4 text-left font-semibold last:border-0">
+            <button key={m.id} type="button" role="option" aria-selected={on({ discordId: m.id, name: m.displayName })} onClick={() => (toggle({ discordId: m.id, name: m.displayName }), setQ(""), setTyping(false))} className="flex h-14 items-center gap-3 border-b border-[#EFE2D8] bg-white px-4 text-left font-semibold last:border-0">
               <Avatar name={m.displayName} src={m.avatar} size={34} />
               {m.displayName}
               <span className="ml-auto text-sm font-normal text-[#60514F]">member</span>
             </button>
           ))}
           {guests && (
-            <button type="button" onClick={() => (toggle({ name: q.trim() }), setQ(""))} className="flex h-14 items-center gap-3 bg-[#FAF4EF] px-4 text-left font-semibold">
+            <button type="button" onClick={() => (toggle({ name: q.trim() }), setQ(""), setTyping(false))} className="flex h-14 items-center gap-3 bg-[#FAF4EF] px-4 text-left font-semibold">
               <span aria-hidden="true" className="text-xl">+</span>
               {`“${q.trim()}” as a guest`}
             </button>
@@ -254,17 +293,24 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
     return () => (clearInterval(clock), clearInterval(poll))
   }, [refresh])
 
-  // On the tablet: three minutes untouched, and whatever was open closes, for the next person.
+  // On the tablet: a minute untouched, and whatever was open closes, back to the home screen for the next person
+  // (not the pairing code: that one waits for a steward's phone).
   useEffect(() => {
     if (mode !== "tablet") return
     const touch = () => (lastTouch.current = Date.now())
     window.addEventListener("pointerdown", touch)
+    window.addEventListener("keydown", touch)
     const id = setInterval(() => {
-      if (Date.now() - lastTouch.current > IDLE_MS) setSheet((s) => (s && s.kind !== "profile" && s.kind !== "pair" ? null : s))
-    }, 10_000)
+      if (Date.now() - lastTouch.current <= IDLE_MS) return
+      setSheet((s) => {
+        if (!s || s.kind === "pair") return s
+        window.scrollTo({ top: 0 })
+        return null
+      })
+    }, 5_000)
     navigator.serviceWorker?.register("/tablet-sw.js", { scope: "/tablet" }).catch(() => {})
     if (data.trusted) fetch("/api/tablet/renew", { method: "POST" }).catch(() => {})
-    return () => (window.removeEventListener("pointerdown", touch), clearInterval(id))
+    return () => (window.removeEventListener("pointerdown", touch), window.removeEventListener("keydown", touch), clearInterval(id))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
 
@@ -778,7 +824,22 @@ function Sheets({
 
   switch (sheet.kind) {
     case "profile":
-      return <Profile visitor={sheet.visitor} mode={mode} isMe={!!me && samePerson(toPerson(sheet.visitor), me)} onClose={close} />
+      return (
+        <Profile
+          visitor={sheet.visitor}
+          mode={mode}
+          isMe={!!me && samePerson(toPerson(sheet.visitor), me)}
+          onClose={close}
+          busy={busy}
+          error={err}
+          // Still in the space (not a profile kept open after they left), and theirs to do: anyone on the hub's tablet, only yourself on /today.
+          onCheckOut={
+            data.visitors.some((x) => x.key === sheet.visitor.key) && (mode === "tablet" ? data.trusted : !!me && samePerson(toPerson(sheet.visitor), me))
+              ? () => run({ type: "checkout", person: toPerson(sheet.visitor) }, `See you soon, ${sheet.visitor.name.split(" ")[0]}!`)
+              : undefined
+          }
+        />
+      )
 
     case "done":
       return (
@@ -930,7 +991,6 @@ function Sheets({
           onClose={sheet.from === "events" ? () => open({ kind: "events" }) : close}
           back={sheet.from === "events"}
           onSteward={() => open({ kind: "steward", event: sheet.event })}
-          onIdle={mode === "tablet" ? close : undefined}
         />
       )
 
@@ -971,7 +1031,7 @@ function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { 
   )
 }
 
-function Profile({ visitor: v, mode, isMe, onClose }: { visitor: HubVisitor; mode: Mode; isMe: boolean; onClose: () => void }) {
+function Profile({ visitor: v, mode, isMe, onClose, onCheckOut, busy, error }: { visitor: HubVisitor; mode: Mode; isMe: boolean; onClose: () => void; onCheckOut?: () => void; busy?: boolean; error?: React.ReactNode }) {
   useScrollLock()
   const [more, setMore] = useState(false)
   const long = (v.intro?.length ?? 0) > 280
@@ -999,7 +1059,16 @@ function Profile({ visitor: v, mode, isMe, onClose }: { visitor: HubVisitor; mod
         ) : (
           <p className="text-[#60514F]">{v.guest ? "Visiting the hub today." : "No introduction yet."}</p>
         )}
-        {!isMe && <p className="mt-2 w-full rounded-2xl bg-[#FFF0E8] px-5 py-5 font-display text-2xl font-bold text-[#8F2800]">I&apos;m in the space today, come talk to me!</p>}
+        {!isMe && <p className="text-lg italic text-[#8F2800]">“I&apos;m in the space today, come talk to me!”</p>}
+        {error}
+        {onCheckOut && (
+          <div className="mt-2 flex w-full flex-col items-center gap-1.5 border-t border-[#EFE2D8] pt-5">
+            <button type="button" disabled={busy} onClick={onCheckOut} className="press h-14 rounded-2xl border-2 border-[#2B1E1C] bg-white px-8 text-lg font-semibold disabled:opacity-50">
+              {isMe ? "Check out" : `Check out ${v.name.split(" ")[0]}`}
+            </button>
+            <p className="text-sm text-[#60514F]">{isMe ? "Leaving for the day? This takes you off today's list." : `Leaving for the day? This takes ${v.name.split(" ")[0]} off today's list.`}</p>
+          </div>
+        )}
         {mode === "me" && v.profileUrl && (
           <Link href={v.profileUrl} className="font-semibold text-[#B83300]">
             {isMe ? "Your profile →" : `${v.name.split(" ")[0]}'s profile →`}
@@ -1067,7 +1136,7 @@ function Pair({ onClose }: { onClose: () => void }) {
 }
 
 /** An event or a booking: when, where, what it is about, who stewards it (as tapping one on /tablet/shifts shows). */
-function EventDetails({ event: e, data, canSteward, onClose, back, onSteward, onIdle }: { event: HubEvent; data: HubToday; canSteward: boolean; onClose: () => void; back?: boolean; onSteward: () => void; onIdle?: () => void }) {
+function EventDetails({ event: e, data, canSteward, onClose, back, onSteward }: { event: HubEvent; data: HubToday; canSteward: boolean; onClose: () => void; back?: boolean; onSteward: () => void }) {
   const over = e.endMs <= Date.now()
   const [qr, setQr] = useState<string | null>(null)
   useEffect(() => {
@@ -1081,15 +1150,6 @@ function EventDetails({ event: e, data, canSteward, onClose, back, onSteward, on
       on = false
     }
   }, [e.url])
-  // On the tablet: a minute untouched and it closes, for the next person.
-  useEffect(() => {
-    if (!onIdle) return
-    let t = setTimeout(onIdle, EVENT_IDLE_MS)
-    const touch = () => (clearTimeout(t), (t = setTimeout(onIdle, EVENT_IDLE_MS)))
-    window.addEventListener("pointerdown", touch)
-    return () => (clearTimeout(t), window.removeEventListener("pointerdown", touch))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   return (
     <Modal title={e.title} eyebrow={`${dayLabel(e.shift.day, data.day)} · ${hm(e.startMs)} – ${hm(e.endMs)}`} onClose={onClose}>
       {e.rooms.length > 0 && <p className="-mt-3 text-lg text-[#60514F]">{e.rooms.join(", ")}</p>}

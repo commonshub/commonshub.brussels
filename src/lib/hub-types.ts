@@ -121,6 +121,7 @@ export interface HubUpcoming {
 
 export type HubAction =
   | { type: "checkin"; person?: HubPerson }
+  | { type: "checkout"; person?: HubPerson }
   | { type: "add"; title: string; assignee?: HubPerson; by?: HubPerson }
   | { type: "claim"; taskId: string; person?: HubPerson }
   | { type: "done"; taskId: string; people?: HubPerson[] }
@@ -135,3 +136,12 @@ export function andList(names: string[]): string {
 
 /** The key a person goes by for the day. */
 export const personKey = (p: HubPerson) => (p.discordId ? `discord:${p.discordId}` : `guest:${p.name.trim().toLowerCase().replace(/\s+/g, " ")}`)
+
+/**
+ * Who is still in the space: everyone but those who checked out since they
+ * last came in (`lastSeen`: when the door last let them in, or they said
+ * "I'm here"). Coming in again after checking out shows them again.
+ */
+export function stillHere<V extends { key: string; arrivedAt: number }>(visitors: V[], lastSeen: Map<string, number>, checkedOut: Map<string, number>): V[] {
+  return visitors.filter((v) => (checkedOut.get(v.key) ?? 0) <= (lastSeen.get(v.key) ?? v.arrivedAt))
+}

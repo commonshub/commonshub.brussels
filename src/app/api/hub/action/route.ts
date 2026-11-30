@@ -4,7 +4,7 @@ import settings from "@/settings/settings.json"
 import { isDiscordConfigured, sendMessage } from "@/lib/discord"
 import { dayKey } from "@/lib/events-board-format"
 import { hubAccess, peopleFrom, personFrom } from "@/lib/hub-access"
-import { checkIn } from "@/lib/hub-checkins"
+import { checkIn, checkOut } from "@/lib/hub-checkins"
 import { actOn, addTask, markDone } from "@/lib/hub-tasklist"
 import { andList, type HubPerson } from "@/lib/hub-types"
 
@@ -59,6 +59,12 @@ export async function POST(request: Request) {
         if (!person) return bad("Pick your name, or type it")
         const entry = await checkIn(person, dayKey(now), now)
         return NextResponse.json({ ok: true, checkIn: entry })
+      }
+      case "checkout": {
+        const person = await one(body.person)
+        if (!person) return bad("Pick who is leaving")
+        await checkOut(person, dayKey(now), now)
+        return NextResponse.json({ ok: true })
       }
       case "add": {
         const title = text(body.title, 300)
