@@ -39,6 +39,8 @@ export interface TabletBooking {
   endMs: number
   /** What it is about, for an event (plain text). */
   description?: string
+  /** The event's own page (Luma…), when it has one. */
+  url?: string
   /** Called off (its title says so): shown greyed out, needing nobody. */
   cancelled?: boolean
   /** Its description asks for a steward ("Steward needed", "Stewards needed"): highlighted. */
@@ -123,6 +125,7 @@ export function mergeRooms(bookings: TabletBooking[]): TabletBooking[] {
     }
     same.endMs = Math.max(same.endMs, b.endMs)
     same.description ||= b.description
+    same.url ||= b.url
     if (b.stewardNeeded) same.stewardNeeded = true
     if (!b.noSteward) delete same.noSteward
     for (const r of b.rooms) if (!same.rooms.includes(r)) same.rooms.push(r)

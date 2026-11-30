@@ -81,6 +81,7 @@ export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): Hub
     ...(b.cancelled ? { cancelled: true } : {}),
     ...(b.noSteward ? { noSteward: true } : {}),
     ...(b.description ? { description: b.description } : {}),
+    ...(b.url ? { url: b.url } : {}),
     ...(b.stewardNeeded ? { asksSteward: true } : {}),
     stewards: [...new Set(during.flatMap((s) => s.people.map((p) => p.name)))],
     shift: { day: day.day, ...shift },

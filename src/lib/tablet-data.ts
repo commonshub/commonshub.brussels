@@ -115,6 +115,9 @@ const month = (ms: number) => {
   return [String(d.getUTCFullYear()), String(d.getUTCMonth() + 1).padStart(2, "0")] as const
 }
 
+/** A link worth a QR code: http(s) only. */
+const webUrl = (u: unknown): string | undefined => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : undefined)
+
 /** Everything that needs a steward between two instants. */
 export function loadTabletBookings(fromMs: number, toMs: number, tier: Tier = "public"): TabletBooking[] {
   const months = [...new Set([month(fromMs).join("/"), month(toMs).join("/")])]
@@ -145,6 +148,7 @@ export function loadTabletBookings(fromMs: number, toMs: number, tier: Tier = "p
         startMs,
         endMs,
         ...(event?.description || b.description ? { description: plain((event?.description || b.description)!) } : {}),
+        ...(webUrl(b.eventUrl) ? { url: webUrl(b.eventUrl) } : {}),
         // chb's flag too, unless the description says no steward is needed (chb's own check missed "No steward needed").
         ...(gathering
           ? { noSteward: true }
@@ -158,7 +162,7 @@ export function loadTabletBookings(fromMs: number, toMs: number, tier: Tier = "p
     const startMs = Date.parse(e.startAt)
     const endMs = e.endAt ? Date.parse(e.endAt) : startMs + 2 * 3_600_000
     if (!Number.isFinite(startMs) || endMs <= fromMs || startMs >= toMs || (e.url && seen.has(e.url))) continue
-    out.push({ id: e.id, title: e.name, rooms: [], startMs, endMs, ...(isCancelledTitle(e.name) ? { cancelled: true } : {}), ...(e.description ? { description: plain(e.description) } : {}), ...(isWeeklyGathering({ title: e.name, startMs, endMs }, WEEKLY) ? { noSteward: true } : asksForSteward(e.description) ? { stewardNeeded: true } : {}) })
+    out.push({ id: e.id, title: e.name, rooms: [], startMs, endMs, ...(isCancelledTitle(e.name) ? { cancelled: true } : {}), ...(e.description ? { description: plain(e.description) } : {}), ...(webUrl(e.url) ? { url: webUrl(e.url) } : {}), ...(isWeeklyGathering({ title: e.name, startMs, endMs }, WEEKLY) ? { noSteward: true } : asksForSteward(e.description) ? { stewardNeeded: true } : {}) })
   }
   return out.sort((a, b) => a.startMs - b.startMs)
 }
