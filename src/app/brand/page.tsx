@@ -182,6 +182,12 @@ const imageAssets = [
     type: "image",
   },
   {
+    name: "Print sticker SVG",
+    file: "CHB_sticker for print.svg",
+    href: "/brandkit/CHB_sticker%20for%20print.svg",
+    type: "image",
+  },
+  {
     name: "Printed banner PDF",
     file: "Commons Hub Brussels Banner 400x80cm.pdf",
     href: "/brandkit/banner/Commons%20Hub%20Brussels%20Banner%20400x80cm.pdf",
