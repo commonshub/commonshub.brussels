@@ -22,8 +22,11 @@ import * as path from "path"
 import { tierDir, type Tier } from "./data-paths"
 import { readEventsForMonth, readLatestEvents, readTierJson } from "./dataset"
 import { discordGet, isDiscordConfigured } from "./discord"
-import { asksForSteward, buildDays, declinesSteward, introOf, isCancelledTitle, weekRange, type TabletBooking, type TabletDay } from "./tablet"
+import { asksForSteward, buildDays, declinesSteward, introOf, isCancelledTitle, isWeeklyGathering, weekRange, type TabletBooking, type TabletDay, type WeeklyGathering } from "./tablet"
 import { isShiftsConfigured, listShifts, REWARD_PER_HOUR } from "./shifts-service"
+
+/** The Heartbeat, the park cleaning, the potluck: they need no steward. */
+const WEEKLY: WeeklyGathering[] = (settings as { events?: { recurring?: WeeklyGathering[] } }).events?.recurring ?? []
 
 interface BookingsFile {
   bookings?: Array<{
@@ -132,6 +135,8 @@ export function loadTabletBookings(fromMs: number, toMs: number, tier: Tier = "p
       const event = b.eventUrl ? eventByUrl.get(b.eventUrl) : undefined
       if (b.eventUrl) seen.add(b.eventUrl)
       const title = event?.name || b.title || `${b.roomName ?? "Room"} booking`
+      // Never a room someone pays for: that one needs a steward whatever it is called.
+      const gathering = b.payment !== "euros" && isWeeklyGathering({ title: event?.name || b.title, startMs, endMs }, WEEKLY)
       out.push({
         id,
         title,
@@ -141,7 +146,11 @@ export function loadTabletBookings(fromMs: number, toMs: number, tier: Tier = "p
         endMs,
         ...(event?.description || b.description ? { description: plain((event?.description || b.description)!) } : {}),
         // chb's flag too, unless the description says no steward is needed (chb's own check missed "No steward needed").
-        ...((b.stewardNeeded || asksForSteward(event?.description) || asksForSteward(b.description)) && !declinesSteward(event?.description) && !declinesSteward(b.description) ? { stewardNeeded: true } : {}),
+        ...(gathering
+          ? { noSteward: true }
+          : (b.stewardNeeded || asksForSteward(event?.description) || asksForSteward(b.description)) && !declinesSteward(event?.description) && !declinesSteward(b.description)
+            ? { stewardNeeded: true }
+            : {}),
       })
     }
   }
@@ -149,7 +158,7 @@ export function loadTabletBookings(fromMs: number, toMs: number, tier: Tier = "p
     const startMs = Date.parse(e.startAt)
     const endMs = e.endAt ? Date.parse(e.endAt) : startMs + 2 * 3_600_000
     if (!Number.isFinite(startMs) || endMs <= fromMs || startMs >= toMs || (e.url && seen.has(e.url))) continue
-    out.push({ id: e.id, title: e.name, rooms: [], startMs, endMs, ...(isCancelledTitle(e.name) ? { cancelled: true } : {}), ...(e.description ? { description: plain(e.description) } : {}), ...(asksForSteward(e.description) ? { stewardNeeded: true } : {}) })
+    out.push({ id: e.id, title: e.name, rooms: [], startMs, endMs, ...(isCancelledTitle(e.name) ? { cancelled: true } : {}), ...(e.description ? { description: plain(e.description) } : {}), ...(isWeeklyGathering({ title: e.name, startMs, endMs }, WEEKLY) ? { noSteward: true } : asksForSteward(e.description) ? { stewardNeeded: true } : {}) })
   }
   return out.sort((a, b) => a.startMs - b.startMs)
 }

@@ -44,6 +44,7 @@ type Sheet =
   | { kind: "thanks" }
   | { kind: "checkin" }
   | { kind: "events" }
+  | { kind: "event"; event: HubEvent; from?: "events" }
   | { kind: "steward"; event: StewardTarget }
   | { kind: "profile"; visitor: HubVisitor }
 
@@ -316,7 +317,10 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
             )}
           </div>
           {!data.trusted ? (
-            <p className="text-[#60514F]">{data.peopleCount ? `${plural(data.peopleCount, "person", "people")} came in today.` : "Nobody has come in yet today."}</p>
+            <p className="text-[#60514F]">
+              {data.peopleCount ? `${plural(data.peopleCount, "person", "people")} came in today.` : "Nobody has come in yet today."}
+              <span className="block text-sm">Names and photos show on the hub&apos;s tablet, and to members who are signed in.</span>
+            </p>
           ) : data.visitors.length === 0 ? (
             <p className="text-[#60514F]">Nobody has come in yet today.</p>
           ) : (
@@ -343,14 +347,19 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
             ) : (
               <ul className="flex flex-col gap-3">
                 {data.events.map((e) => (
-                  <li key={e.id} className={`flex gap-3 ${e.cancelled || e.endMs <= data.now ? "opacity-50" : ""}`}>
-                    <span className="w-14 shrink-0 font-display text-lg font-semibold text-[#B83300]">{hm(e.startMs)}</span>
-                    <span className="min-w-0">
-                      <span className="block font-semibold">{e.title}</span>
-                      <span className="block text-sm text-[#60514F]">
-                        {[e.rooms.join(", "), `until ${hm(e.endMs)}`].filter(Boolean).join(" · ")}
+                  <li key={e.id} className={e.cancelled || e.endMs <= data.now ? "opacity-50" : ""}>
+                    <button type="button" onClick={() => setSheet({ kind: "event", event: e })} className="press -mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-xl px-2 py-1 text-left">
+                      <span className="w-14 shrink-0 font-display text-lg font-semibold text-[#B83300]">{hm(e.startMs)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold">{e.title}</span>
+                        <span className="block text-sm text-[#60514F]">
+                          {[e.rooms.join(", "), `until ${hm(e.endMs)}`].filter(Boolean).join(" · ")}
+                        </span>
                       </span>
-                    </span>
+                      <span aria-hidden="true" className="self-center text-xl text-[#60514F]">
+                        ›
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -515,7 +524,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
 
       {sheet && (
         <Sheets
-          key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind}
+          key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind === "event" ? `e${sheet.event.id}` : sheet.kind}
           sheet={sheet}
           data={data}
           mode={mode}
@@ -902,7 +911,19 @@ function Sheets({
       )
 
     case "events":
-      return <Upcoming data={data} mode={mode} onClose={close} onSteward={(event) => open({ kind: "steward", event })} />
+      return <Upcoming data={data} mode={mode} onClose={close} onSteward={(event) => open({ kind: "steward", event })} onEvent={(event) => open({ kind: "event", event, from: "events" })} />
+
+    case "event":
+      return (
+        <EventDetails
+          event={sheet.event}
+          data={data}
+          canSteward={mode === "me" ? !!data.me : data.trusted}
+          onClose={sheet.from === "events" ? () => open({ kind: "events" }) : close}
+          back={sheet.from === "events"}
+          onSteward={() => open({ kind: "steward", event: sheet.event })}
+        />
+      )
 
     case "steward":
       return <Steward event={sheet.event} data={data} mode={mode} me={me} onClose={close} say={say} refresh={refresh} />
@@ -977,7 +998,44 @@ function Profile({ visitor: v, mode, isMe, onClose }: { visitor: HubVisitor; mod
   )
 }
 
-function Upcoming({ data, mode, onClose, onSteward }: { data: HubToday; mode: Mode; onClose: () => void; onSteward: (e: HubEvent) => void }) {
+/** An event or a booking: when, where, what it is about, who stewards it (as tapping one on /tablet/shifts shows). */
+function EventDetails({ event: e, data, canSteward, onClose, back, onSteward }: { event: HubEvent; data: HubToday; canSteward: boolean; onClose: () => void; back?: boolean; onSteward: () => void }) {
+  const over = e.endMs <= Date.now()
+  return (
+    <Modal title={e.title} eyebrow={`${dayLabel(e.shift.day, data.day)} · ${hm(e.startMs)} – ${hm(e.endMs)}`} onClose={onClose}>
+      {e.rooms.length > 0 && <p className="-mt-3 text-lg text-[#60514F]">{e.rooms.join(", ")}</p>}
+      {e.asksSteward && e.needsSteward && <p className="rounded-xl bg-[#FF4C02] px-4 py-3 font-semibold text-white">A steward is needed for this event.</p>}
+      {e.description ? (
+        <p className="whitespace-pre-line break-words text-lg leading-relaxed text-[#2B1E1C]">{e.description}</p>
+      ) : (
+        !data.trusted && e.booking && <p className="text-[#60514F]">A room booking. Its details show on the hub&apos;s tablet, and to members who are signed in.</p>
+      )}
+      <p className={`font-semibold ${e.cancelled || e.noSteward ? "text-[#60514F]" : e.needsSteward ? "text-[#8F2800]" : "text-[#1E5E3E]"}`}>
+        {e.cancelled
+          ? "It was cancelled, so nobody needs to be there for it."
+          : e.noSteward
+            ? "A community gathering: it needs no steward."
+            : e.needsSteward
+              ? `${e.stewards.length ? `On shift for part of it: ${andList(e.stewards)}. It still needs a steward` : "Nobody is on shift for it yet"} · earns ${plural(e.reward, "token")} (1 per hour)`
+              : over && e.stewards.length === 0
+                ? "It is over."
+                : `On shift: ${andList(e.stewards) || "covered"}`}
+      </p>
+      {e.needsSteward && canSteward && (
+        <Big tone="orange" onClick={onSteward}>
+          I&apos;ll steward it
+        </Big>
+      )}
+      {back && (
+        <button type="button" onClick={onClose} className="self-center font-semibold text-[#B83300]">
+          ← All upcoming events
+        </button>
+      )}
+    </Modal>
+  )
+}
+
+function Upcoming({ data, mode, onClose, onSteward, onEvent }: { data: HubToday; mode: Mode; onClose: () => void; onSteward: (e: HubEvent) => void; onEvent: (e: HubEvent) => void }) {
   const [up, setUp] = useState<HubUpcoming | null>(null)
   const [onlyOpen, setOnlyOpen] = useState(false)
   useEffect(() => {
@@ -1005,21 +1063,28 @@ function Upcoming({ data, mode, onClose, onSteward }: { data: HubToday; mode: Mo
           <h3 className="text-sm font-semibold uppercase tracking-wider text-[#60514F]">{dayLabel(d.day, data.day)}</h3>
           {d.events.map((e) => (
             <article key={e.id} className={`flex flex-wrap items-center gap-4 rounded-2xl p-4 ${e.needsSteward ? "border-2 border-dashed border-[#E0662E] bg-white" : "border-2 border-[#FAF4EF] bg-[#FAF4EF]"} ${e.cancelled ? "opacity-50" : ""}`}>
-              <div className="w-20 shrink-0">
-                <p className="font-display text-xl font-semibold text-[#B83300]">{hm(e.startMs)}</p>
-                <p className="text-sm text-[#60514F]">until {hm(e.endMs)}</p>
-              </div>
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="text-lg font-semibold">{e.title}</p>
-                {e.rooms.length > 0 && <p className="text-sm text-[#60514F]">{e.rooms.join(", ")}</p>}
-                {e.cancelled ? (
-                  <p className="text-sm font-semibold text-[#60514F]">Cancelled</p>
-                ) : e.needsSteward ? (
-                  <p className="text-sm font-semibold text-[#8F2800]">Needs a steward · earns {plural(e.reward, "token")} (1 per hour)</p>
-                ) : (
-                  <p className="text-sm font-semibold text-[#1E5E3E]">Steward: {andList(e.stewards) || "on shift"}</p>
-                )}
-              </div>
+              <button type="button" onClick={() => onEvent(e)} aria-label={`Details of ${e.title}`} className="press flex min-w-0 flex-1 basis-64 items-center gap-4 text-left">
+                <span className="w-20 shrink-0">
+                  <span className="block font-display text-xl font-semibold text-[#B83300]">{hm(e.startMs)}</span>
+                  <span className="block text-sm text-[#60514F]">until {hm(e.endMs)}</span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-lg font-semibold">{e.title}</span>
+                  {e.rooms.length > 0 && <span className="block text-sm text-[#60514F]">{e.rooms.join(", ")}</span>}
+                  {e.cancelled ? (
+                    <span className="block text-sm font-semibold text-[#60514F]">Cancelled</span>
+                  ) : e.noSteward ? (
+                    <span className="block text-sm font-semibold text-[#60514F]">Community gathering · no steward needed</span>
+                  ) : e.needsSteward ? (
+                    <span className="block text-sm font-semibold text-[#8F2800]">Needs a steward · earns {plural(e.reward, "token")} (1 per hour)</span>
+                  ) : (
+                    <span className="block text-sm font-semibold text-[#1E5E3E]">Steward: {andList(e.stewards) || "on shift"}</span>
+                  )}
+                </span>
+                <span aria-hidden="true" className="text-xl text-[#60514F]">
+                  ›
+                </span>
+              </button>
               {e.needsSteward && (mode === "me" ? !!data.me : data.trusted) && (
                 <button type="button" onClick={() => onSteward(e)} className="h-14 shrink-0 rounded-2xl bg-[#FF4C02] px-5 text-lg font-bold text-white">
                   I&apos;ll steward it

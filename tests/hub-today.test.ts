@@ -37,6 +37,13 @@ describe("Today at the Commons Hub: what needs a steward", () => {
     expect(toEvent(d.bookings[3], d, at("08:00"))).toMatchObject({ needsSteward: false, cancelled: true })
   })
 
+  test("a weekly community gathering (the Heartbeat) needs no steward: no gap, nothing to sign up for", () => {
+    const heartbeat = booking("Heartbeat", "12:30", "14:00", { noSteward: true, description: "Community lunch" })
+    const monday: TabletDay = { day, bookings: [heartbeat], shifts: [] }
+    expect(toEvent(heartbeat, monday, at("08:00"))).toMatchObject({ needsSteward: false, noSteward: true, description: "Community lunch" })
+    expect(gapsOf(monday, at("08:00"))).toEqual([])
+  })
+
   test("the gaps of the day, merged when they touch, cancelled bookings left out", () => {
     const gaps = gapsOf(d, at("08:00"))
     expect(gaps).toHaveLength(1)

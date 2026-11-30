@@ -16,6 +16,7 @@ import { lookupMember } from "./day-data"
 import { loadDoorVisitors } from "./door-today"
 import { brusselsMs, dayKey } from "./events-board-format"
 import { checkInsOn } from "./hub-checkins"
+import { RECURRING, staleRecurring } from "./hub-recurring"
 import { loadTasks, TASKLIST_URL } from "./hub-tasklist"
 import { andList, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
 import { REWARD_PER_HOUR } from "./shifts-service"
@@ -67,7 +68,7 @@ export function stillUncovered(b: { startMs: number; endMs: number }, shifts: Ar
 /** A booking as the hub screen shows it, with who stewards it. */
 export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): HubEvent {
   const during = day.shifts.filter((s) => s.startMs < b.endMs && s.endMs > b.startMs)
-  const open = b.cancelled ? null : stillUncovered(b, day.shifts, now)
+  const open = b.cancelled || b.noSteward ? null : stillUncovered(b, day.shifts, now)
   const shift = shiftFrom(open ?? b, now)
   return {
     id: b.id,
@@ -78,6 +79,9 @@ export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): Hub
     booking: b.rooms.length > 0,
     needsSteward: open !== null,
     ...(b.cancelled ? { cancelled: true } : {}),
+    ...(b.noSteward ? { noSteward: true } : {}),
+    ...(b.description ? { description: b.description } : {}),
+    ...(b.stewardNeeded ? { asksSteward: true } : {}),
     stewards: [...new Set(during.flatMap((s) => s.people.map((p) => p.name)))],
     shift: { day: day.day, ...shift },
     reward: shift.hours * REWARD_PER_HOUR,
@@ -96,7 +100,7 @@ export function joinFrom(endMs: number, day: string, now = Date.now()): { day: s
 export function gapsOf(day: TabletDay, now = Date.now()): HubGap[] {
   const out: HubGap[] = []
   for (const b of day.bookings) {
-    if (b.cancelled) continue
+    if (b.cancelled || b.noSteward) continue
     const gap = stillUncovered(b, day.shifts, now)
     if (!gap) continue
     const last = out.at(-1)
@@ -177,6 +181,7 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
   const today = tablet.days.find((d) => d.day === day) ?? { day, bookings: [], shifts: [] }
   const shifts: HubShift[] = today.shifts.map((s) => ({ startMs: s.startMs, endMs: s.endMs, people: s.people.map((p) => ({ name: p.name, avatar: p.avatar ?? null, ...(/^\d{5,25}$/.test(p.id) ? { discordId: p.id } : {}) })) }))
   const t = now.getTime()
+  const stale = new Set(staleRecurring(RECURRING, tasks.t, t).map((x) => x.id))
   const current = today.shifts.filter((s) => s.startMs <= t && s.endMs > t)
   const joinShift = current.length ? joinFrom(Math.max(...current.map((s) => s.endMs)), day, t) : null
   return {
@@ -191,7 +196,8 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
     events: today.bookings.map((b) => toEvent(b, today, now.getTime())),
     shifts,
     gaps: gapsOf(today, now.getTime()),
-    todos: tasks.t.filter((t) => !t.done).sort((a, b) => a.createdAt - b.createdAt),
+    // Not a recurring todo left open from an earlier day (Sunday's trash on Monday): those are being removed.
+    todos: tasks.t.filter((t) => !t.done && !stale.has(t.id)).sort((a, b) => a.createdAt - b.createdAt),
     // Done today (in Brussels), latest first.
     doneToday: tasks.t.filter((t) => t.done && !!t.doneAt && dayKey(t.doneAt) === day).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)),
     ...(tasks.ok ? {} : { todosUnavailable: true }),
