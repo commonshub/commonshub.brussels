@@ -303,3 +303,22 @@ describe("changing someone's hours from the tablet", () => {
     expect((await post({ ids: ["a"], person: "1", day: tomorrow, start: 600, end: 720 })).status).toBe(403)
   })
 })
+
+describe("the community's weekly gatherings need no steward", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { isWeeklyGathering } = require("@/lib/tablet") as typeof import("@/lib/tablet")
+  const weekly = [{ weekday: 1, start: "13:00", end: "14:00", match: "heartbeat" }]
+  const monday = (from: string, to: string) => ({ startMs: brusselsMs("2026-11-30", from), endMs: brusselsMs("2026-11-30", to) })
+
+  test("by its title when we know it (the members' bookings)", () => {
+    expect(isWeeklyGathering({ title: "Community lunch & heartbeat meeting CHAORDINATION", ...monday("12:30", "14:00") }, weekly)).toBe(true)
+    expect(isWeeklyGathering({ title: "Board meeting", ...monday("12:30", "14:00") }, weekly)).toBe(false)
+  })
+
+  test("by its day and time when the title is hidden (the public bookings)", () => {
+    expect(isWeeklyGathering(monday("12:30", "14:00"), weekly)).toBe(true)
+    expect(isWeeklyGathering(monday("18:00", "21:00"), weekly)).toBe(false)
+    // A Tuesday at the same time is not the Heartbeat.
+    expect(isWeeklyGathering({ startMs: brusselsMs("2026-12-01", "12:30"), endMs: brusselsMs("2026-12-01", "14:00") }, weekly)).toBe(false)
+  })
+})

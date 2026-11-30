@@ -915,6 +915,8 @@ function EventSheet({
             ? during.length
               ? "It was cancelled, so nobody needs to be there for it. On shift then:"
               : "It was cancelled, so nobody needs to be there for it."
+            : booking.noSteward
+            ? during.length ? "A community gathering: it needs no steward. On shift then:" : "A community gathering: it needs no steward."
             : !during.length
             ? "Nobody is on shift for it yet"
             : gap
@@ -929,7 +931,7 @@ function EventSheet({
           </div>
         )}
       </div>
-      {booking.cancelled ? null : available ? (
+      {booking.cancelled || booking.noSteward ? null : available ? (
         <button
           type="button"
           onClick={() => onPick({ day, start, hours, context: booking.title })}
@@ -1046,7 +1048,7 @@ function DayRow({
               type="button"
               aria-label={b.title}
               onClick={(e) => (e.stopPropagation(), onBooking(b))}
-              className={`absolute rounded-[0.8vw] ${b.cancelled ? "bg-foreground/10" : covered(b, day.shifts) ? "bg-foreground/25" : b.stewardNeeded ? "bg-primary ring-[0.4vw] ring-primary/40" : "bg-primary"}`}
+              className={`absolute rounded-[0.8vw] ${b.cancelled ? "bg-foreground/10" : b.noSteward || covered(b, day.shifts) ? "bg-foreground/25" : b.stewardNeeded ? "bg-primary ring-[0.4vw] ring-primary/40" : "bg-primary"}`}
               style={{ ...span(b.startMs, b.endMs), top: u(0.8), height: u(2.6) }}
             />
           ))}
@@ -1074,7 +1076,7 @@ function DayRow({
         {day.bookings.length > 0 && (
           <div className="flex flex-wrap" style={{ gap: u(1) }}>
             {day.bookings.map((b) => {
-              const needs = !b.cancelled && !covered(b, day.shifts);
+              const needs = !b.cancelled && !b.noSteward && !covered(b, day.shifts);
               // Its description asks for a steward: stands out until someone is on shift for it.
               const asks = !b.cancelled && !!b.stewardNeeded;
               return (

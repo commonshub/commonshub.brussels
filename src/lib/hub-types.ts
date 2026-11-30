@@ -54,6 +54,12 @@ export interface HubEvent {
   /** It needs a steward (booked for euros, or an event asking for one) and nobody covers it yet. */
   needsSteward: boolean
   cancelled?: boolean
+  /** One of the community's weekly gatherings (the Heartbeat…): it needs no steward. */
+  noSteward?: boolean
+  /** What it is about (plain text; members only: on the paired tablet or for a signed-in member). */
+  description?: string
+  /** Its description asks for a steward. */
+  asksSteward?: boolean
   /** Names of who is on shift during it. */
   stewards: string[]
   /** The shift that would cover it (as /api/tablet/signup takes it). */

@@ -43,6 +43,35 @@ export interface TabletBooking {
   cancelled?: boolean
   /** Its description asks for a steward ("Steward needed", "Stewards needed"): highlighted. */
   stewardNeeded?: boolean
+  /** One of the community's own weekly gatherings (the Heartbeat, the potluck…): members are there anyway, it needs no steward. */
+  noSteward?: boolean
+}
+
+/** A weekly gathering, as settings.json events.recurring lists them. */
+export interface WeeklyGathering {
+  /** 0 = Sunday … 6 = Saturday, in Brussels. */
+  weekday: number
+  start: string
+  end?: string
+  /** Found in the title of a booking that is this gathering (any case). */
+  match?: string
+}
+
+/**
+ * Is this booking one of the community's weekly gatherings? By its title when
+ * we know it (members), else by its day and time (the public bookings carry
+ * no title): the same weekday, overlapping the gathering's hour.
+ */
+export function isWeeklyGathering(b: { title?: string; startMs: number; endMs: number }, weekly: WeeklyGathering[]): boolean {
+  const day = dayKey(b.startMs)
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay()
+  return weekly.some((r) => {
+    if (b.title) return !!r.match && b.title.toLowerCase().includes(r.match.toLowerCase())
+    if (r.weekday !== weekday) return false
+    const from = brusselsMs(day, r.start)
+    const to = r.end ? brusselsMs(day, r.end) : from + 3_600_000
+    return b.startMs < to && b.endMs > from
+  })
 }
 
 /** "No steward needed", "Steward not needed", "no need for a steward"…: the booking says it needs nobody. */
@@ -95,6 +124,7 @@ export function mergeRooms(bookings: TabletBooking[]): TabletBooking[] {
     same.endMs = Math.max(same.endMs, b.endMs)
     same.description ||= b.description
     if (b.stewardNeeded) same.stewardNeeded = true
+    if (!b.noSteward) delete same.noSteward
     for (const r of b.rooms) if (!same.rooms.includes(r)) same.rooms.push(r)
   }
   for (const b of out) b.rooms.sort((x, y) => x.localeCompare(y))
@@ -103,7 +133,7 @@ export function mergeRooms(bookings: TabletBooking[]): TabletBooking[] {
 
 /** What a shift stewards: the bookings it overlaps, else the hub itself. */
 export function stewardedTitle(bookings: TabletBooking[], window: { startMs: number; endMs: number }): string {
-  const during = bookings.filter((b) => !b.cancelled && b.startMs < window.endMs && b.endMs > window.startMs)
+  const during = bookings.filter((b) => !b.cancelled && !b.noSteward && b.startMs < window.endMs && b.endMs > window.startMs)
   return during.length ? during.map((b) => b.title).join(" · ").slice(0, 120) : "Stewarding the hub"
 }
 

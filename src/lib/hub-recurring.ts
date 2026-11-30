@@ -3,12 +3,13 @@
  * each of those days, from a set time in Brussels, the todo is added to the
  * hub's tasklist once, by "Commons Hub". Putting the trash out on Sundays
  * (white and blue bags) and Wednesdays (white, orange and yellow bags).
+ * One still open the next day is no longer to do: it leaves the list.
  */
 
 import settings from "@/settings/settings.json"
 
 import { dayKey } from "./events-board-format"
-import { addTask, loadTasks } from "./hub-tasklist"
+import { actOn, addTask, loadTasks } from "./hub-tasklist"
 import type { HubTask } from "./hub-types"
 
 export interface RecurringTodo {
@@ -34,6 +35,16 @@ export function dueRecurring(rules: RecurringTodo[], tasks: HubTask[], now = Dat
   return rules.filter((r) => r.weekdays.includes(weekday) && time >= r.from && !addedToday.has(r.title.trim().toLowerCase())).map((r) => r.title)
 }
 
+/** The name the hub's own todos are added under. */
+const HUB = { name: "Commons Hub" }
+
+/** The hub's recurring todos still open from an earlier day: Sunday's trash is not Monday's todo. */
+export function staleRecurring(rules: RecurringTodo[], tasks: HubTask[], now = Date.now()): HubTask[] {
+  const today = dayKey(now)
+  const titles = new Set(rules.map((r) => r.title.trim().toLowerCase()))
+  return tasks.filter((t) => !t.done && t.createdBy === HUB.name && titles.has(t.title.trim().toLowerCase()) && dayKey(t.createdAt) < today)
+}
+
 /** What this process added, by day: a relay that answers with nothing must not make it add the same todo again. */
 const added = new Map<string, Set<string>>()
 
@@ -44,10 +55,13 @@ export async function addRecurringTodos(now = Date.now()): Promise<string[]> {
   for (const day of added.keys()) if (day !== today) added.delete(day)
   const done = added.get(today) ?? new Set<string>()
   added.set(today, done)
-  const due = dueRecurring(RECURRING, await loadTasks(), now).filter((t) => !done.has(t))
+  const tasks = await loadTasks()
+  // Yesterday's, never done: deleted by the hub, which created them (so they leave tasklist.sh too).
+  for (const t of staleRecurring(RECURRING, tasks, now)) await actOn(t.id, "delete", HUB).catch((error) => console.error("[hub] could not remove a past recurring todo:", error))
+  const due = dueRecurring(RECURRING, tasks, now).filter((t) => !done.has(t))
   for (const title of due) {
     done.add(title)
-    await addTask(title, { name: "Commons Hub" })
+    await addTask(title, HUB)
   }
   return due
 }
