@@ -426,7 +426,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
           {/* On shift today */}
           <Card className="flex flex-col gap-3">
             <H2>On shift today</H2>
-            <ShiftsToday data={data} />
+            <ShiftsToday data={data} onEvent={(event) => setSheet({ kind: "event", event })} />
             {canAct ? (
               <button
                 type="button"
@@ -595,7 +595,9 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
   )
 }
 
-function ShiftsToday({ data }: { data: HubToday }) {
+function ShiftsToday({ data, onEvent }: { data: HubToday; onEvent: (e: HubEvent) => void }) {
+  /** The event a gap is for: tapping the gap opens its details, as under "Happening today". */
+  const eventOf = (g: { startMs: number; endMs: number }) => data.events.find((e) => e.needsSteward && e.startMs < g.endMs && e.endMs > g.startMs) ?? data.events.find((e) => !e.cancelled && e.startMs < g.endMs && e.endMs > g.startMs)
   const rows = [
     ...data.shifts.map((s) => ({ kind: "shift" as const, startMs: s.startMs, s })),
     ...data.gaps.map((g) => ({ kind: "gap" as const, startMs: g.startMs, g })),
@@ -620,16 +622,31 @@ function ShiftsToday({ data }: { data: HubToday }) {
             </span>
           </li>
         ) : (
-          <li key={`g${r.startMs}`} className="flex items-center gap-3 rounded-xl border-2 border-dashed border-[#E0662E] bg-[#FFF0E8] px-3 py-2">
-            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white font-bold text-[#B83300]">
-              !
-            </span>
-            <span className="min-w-0">
-              <span className="block font-semibold">Nobody yet</span>
-              <span className="block text-sm text-[#8F2800]">
-                {hm(r.g.startMs)} – {hm(r.g.endMs)} · {r.g.why}
-              </span>
-            </span>
+          <li key={`g${r.startMs}`}>
+            {(() => {
+              const e = eventOf(r.g)
+              const row = (
+                <>
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white font-bold text-[#B83300]">
+                    !
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">Nobody yet</span>
+                    <span className="block text-sm text-[#8F2800]">
+                      {hm(r.g.startMs)} – {hm(r.g.endMs)} · {r.g.why}
+                    </span>
+                  </span>
+                </>
+              )
+              const box = "flex w-full items-center gap-3 rounded-xl border-2 border-dashed border-[#E0662E] bg-[#FFF0E8] px-3 py-2 text-left"
+              return e ? (
+                <button type="button" onClick={() => onEvent(e)} className={`press ${box}`}>
+                  {row}
+                </button>
+              ) : (
+                <div className={box}>{row}</div>
+              )
+            })()}
           </li>
         ),
       )}
