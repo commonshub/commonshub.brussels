@@ -19,7 +19,7 @@ const { gapsOf, joinFrom, shiftFrom, stillUncovered, toEvent } = require("@/lib/
 
 const day = "2026-11-27"
 const at = (hhmm: string) => brusselsMs(day, hhmm)
-const booking = (id: string, from: string, to: string, extra: Partial<TabletBooking> = {}): TabletBooking => ({ id, title: id, rooms: ["Angel Room"], startMs: at(from), endMs: at(to), ...extra })
+const booking = (id: string, from: string, to: string, extra: Partial<TabletBooking> = {}): TabletBooking => ({ id, title: id, rooms: ["Angel Room"], startMs: at(from), endMs: at(to), stewardNeeded: true, ...extra })
 const shift = (from: string, to: string, name: string) => ({ startMs: at(from), endMs: at(to), people: [{ id: name, name }], ids: [name] })
 
 describe("Today at the Commons Hub: what needs a steward", () => {
@@ -72,6 +72,15 @@ describe("Today at the Commons Hub: what needs a steward", () => {
   test("joining a shift under way: from the next half hour to its end", () => {
     expect(joinFrom(at("18:00"), day, at("15:53"))).toEqual({ day, start: 16 * 60, hours: 2 })
     expect(joinFrom(at("16:15"), day, at("15:53"))).toBeNull()
+  })
+})
+
+describe("only what asks for a steward needs one", () => {
+  it("a booking whose description does not ask is no gap and needs nobody", () => {
+    const quiet = booking("Quiet", "10:00", "12:00", { stewardNeeded: false })
+    const day: TabletDay = { day: "2026-11-27", label: "", shifts: [], bookings: [quiet] } as unknown as TabletDay
+    expect(gapsOf(day, at("09:00"))).toEqual([])
+    expect(toEvent(quiet, day, at("09:00")).needsSteward).toBe(false)
   })
 })
 

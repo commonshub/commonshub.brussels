@@ -51,7 +51,7 @@ export interface HubEvent {
   endMs: number
   /** A booking (room rented) rather than a public event. */
   booking: boolean
-  /** It needs a steward (booked for euros, or an event asking for one) and nobody covers it yet. */
+  /** Its description asks for a steward ("Steward needed") and nobody covers it yet. */
   needsSteward: boolean
   cancelled?: boolean
   /** One of the community's weekly gatherings (the Heartbeat…): it needs no steward. */
