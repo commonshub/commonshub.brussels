@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Posters | Commons Hub Brussels",
-  description: "Printable posters for the Commons Hub Brussels: today's event programme, membership and the fridge.",
+  description: "Printable posters for the Commons Hub Brussels: today's event programme, membership, the fridge and the rollup.",
 }
 
 interface PosterLink {
@@ -23,6 +23,7 @@ interface PosterLink {
 const ALWAYS: PosterLink[] = [
   { href: "/membership/poster", title: "Become a member", description: "Benefits, prices and a QR code to join.", format: "A4" },
   { href: "/fridge/poster", title: "The fridge", description: "Record what you take, help us keep this fridge full.", format: "A4 or A5" },
+  { href: "/posters/rollup", title: "Rollup", description: "The hub's logo surrounded by our members and partner organisations, on orange.", format: "85 × 200 cm" },
 ]
 
 const eventPoster = (event: HostedEvent, today: boolean): PosterLink => ({
@@ -78,7 +79,7 @@ export default function PostersPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-bold text-foreground">Posters</h1>
-      <p className="mt-2 text-muted-foreground">Ready to print, black on white to save ink. Open one and press Print, or save it as a PDF.</p>
+      <p className="mt-2 text-muted-foreground">Ready to print, black on white to save ink (the rollup is orange all over). Open one and press Print, or save it as a PDF.</p>
       <Section title="Today" posters={today.map((e) => eventPoster(e, true))} />
       <Section title="Around the hub" posters={ALWAYS} />
       <Section title="Upcoming events" posters={upcoming.map((e) => eventPoster(e, false))} />
