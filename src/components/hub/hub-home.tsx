@@ -31,6 +31,8 @@ const dayLabel = (day: string, today: string) => {
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const IDLE_MS = 3 * 60_000
+/** An event's details close sooner: they are read, not filled in. */
+const EVENT_IDLE_MS = 60_000
 const POLL_MS = 20_000
 
 type Mode = "tablet" | "me"
@@ -928,6 +930,7 @@ function Sheets({
           onClose={sheet.from === "events" ? () => open({ kind: "events" }) : close}
           back={sheet.from === "events"}
           onSteward={() => open({ kind: "steward", event: sheet.event })}
+          onIdle={mode === "tablet" ? close : undefined}
         />
       )
 
@@ -1064,12 +1067,33 @@ function Pair({ onClose }: { onClose: () => void }) {
 }
 
 /** An event or a booking: when, where, what it is about, who stewards it (as tapping one on /tablet/shifts shows). */
-function EventDetails({ event: e, data, canSteward, onClose, back, onSteward }: { event: HubEvent; data: HubToday; canSteward: boolean; onClose: () => void; back?: boolean; onSteward: () => void }) {
+function EventDetails({ event: e, data, canSteward, onClose, back, onSteward, onIdle }: { event: HubEvent; data: HubToday; canSteward: boolean; onClose: () => void; back?: boolean; onSteward: () => void; onIdle?: () => void }) {
   const over = e.endMs <= Date.now()
+  const [qr, setQr] = useState<string | null>(null)
+  useEffect(() => {
+    if (!e.url) return
+    let on = true
+    import("qrcode")
+      .then((q) => q.toString(e.url!, { type: "svg", margin: 0, color: { dark: "#2B1E1C", light: "#FFFFFF" } }))
+      .then((svg) => on && setQr(svg))
+      .catch(() => {})
+    return () => {
+      on = false
+    }
+  }, [e.url])
+  // On the tablet: a minute untouched and it closes, for the next person.
+  useEffect(() => {
+    if (!onIdle) return
+    let t = setTimeout(onIdle, EVENT_IDLE_MS)
+    const touch = () => (clearTimeout(t), (t = setTimeout(onIdle, EVENT_IDLE_MS)))
+    window.addEventListener("pointerdown", touch)
+    return () => (clearTimeout(t), window.removeEventListener("pointerdown", touch))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
     <Modal title={e.title} eyebrow={`${dayLabel(e.shift.day, data.day)} · ${hm(e.startMs)} – ${hm(e.endMs)}`} onClose={onClose}>
       {e.rooms.length > 0 && <p className="-mt-3 text-lg text-[#60514F]">{e.rooms.join(", ")}</p>}
-      {e.asksSteward && e.needsSteward && <p className="rounded-xl bg-[#FF4C02] px-4 py-3 font-semibold text-white">A steward is needed for this event.</p>}
+      {e.asksSteward && e.needsSteward && <p className="-mt-2 self-start rounded-full bg-[#FFE9DF] px-3 py-1 text-sm font-semibold text-[#8F2800]">Steward needed</p>}
       {e.description ? (
         <p className="whitespace-pre-line break-words text-lg leading-relaxed text-[#2B1E1C]">{e.description}</p>
       ) : (
@@ -1090,6 +1114,15 @@ function EventDetails({ event: e, data, canSteward, onClose, back, onSteward }: 
         <Big tone="orange" onClick={onSteward}>
           I&apos;ll steward it
         </Big>
+      )}
+      {e.url && qr && (
+        <div className="flex items-center gap-4 rounded-2xl bg-[#FAF4EF] p-4">
+          <div className="h-28 w-28 shrink-0 rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} />
+          <div className="min-w-0">
+            <p className="font-semibold">Scan to open the event page</p>
+            <p className="break-all text-sm text-[#60514F]">{e.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")}</p>
+          </div>
+        </div>
       )}
       {back && (
         <button type="button" onClick={onClose} className="self-center font-semibold text-[#B83300]">

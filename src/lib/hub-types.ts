@@ -58,6 +58,8 @@ export interface HubEvent {
   noSteward?: boolean
   /** What it is about (plain text; members only: on the paired tablet or for a signed-in member). */
   description?: string
+  /** The event's own page, when it has one. */
+  url?: string
   /** Its description asks for a steward. */
   asksSteward?: boolean
   /** Names of who is on shift during it. */
