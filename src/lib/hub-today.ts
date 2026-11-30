@@ -68,7 +68,8 @@ export function stillUncovered(b: { startMs: number; endMs: number }, shifts: Ar
 /** A booking as the hub screen shows it, with who stewards it. */
 export function toEvent(b: TabletBooking, day: TabletDay, now = Date.now()): HubEvent {
   const during = day.shifts.filter((s) => s.startMs < b.endMs && s.endMs > b.startMs)
-  const open = b.cancelled || b.noSteward ? null : stillUncovered(b, day.shifts, now)
+  // Only what asks for one: its calendar description says "Steward(s) needed" (and not "No steward needed"), as on /tablet/shifts.
+  const open = b.cancelled || b.noSteward || !b.stewardNeeded ? null : stillUncovered(b, day.shifts, now)
   const shift = shiftFrom(open ?? b, now)
   return {
     id: b.id,
@@ -101,7 +102,7 @@ export function joinFrom(endMs: number, day: string, now = Date.now()): { day: s
 export function gapsOf(day: TabletDay, now = Date.now()): HubGap[] {
   const out: HubGap[] = []
   for (const b of day.bookings) {
-    if (b.cancelled || b.noSteward) continue
+    if (b.cancelled || b.noSteward || !b.stewardNeeded) continue
     const gap = stillUncovered(b, day.shifts, now)
     if (!gap) continue
     const last = out.at(-1)

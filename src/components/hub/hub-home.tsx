@@ -361,7 +361,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
                 onClick={() => (me ? act({ type: "checkin" }, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))}
                 className="flex h-12 shrink-0 items-center gap-2 rounded-full bg-[#2B1E1C] px-5 font-semibold text-white"
               >
-                I&apos;m here
+                Check in
               </button>
             )}
           </div>
