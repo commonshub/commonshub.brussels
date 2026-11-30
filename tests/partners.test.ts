@@ -43,7 +43,7 @@ describe("Partners Data Integrity", () => {
 
   test("number of partners in JSON matches expected count", () => {
     // Update this count if partners are added/removed
-    const expectedPartnerCount = 23;
+    const expectedPartnerCount = 24;
     expect(partners.length).toBe(expectedPartnerCount);
   });
 });

@@ -169,5 +169,12 @@
     "logo": "/images/partners/moralambition.png",
     "website": "https://www.moralambition.org",
     "description": "A movement and school helping talented people dedicate their careers to tackling the world's biggest problems."
+  },
+  {
+    "name": "TEDxBrussels",
+    "type": "organisation",
+    "logo": "/images/partners/tedxbrussels.jpg",
+    "website": "https://en.tedxbrussels.com/",
+    "description": "Local TEDx events in Brussels that share ideas to encourage action and bring together a diverse community."
   }
 ]
