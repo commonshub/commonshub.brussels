@@ -110,6 +110,8 @@ export interface HubToday {
   todosUnavailable?: boolean
   /** The hub's tasklist on tasklist.sh. */
   tasklistUrl: string
+  /** The #introductions channel on the community's Discord. */
+  introductionsUrl: string
   rewardPerHour: number
   welcomeMinutes: number
 }

@@ -359,8 +359,25 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
   // ── welcome home ──
   const welcome = useWelcome(data, mode, now)
 
+  // The upcoming events, fetched ahead (and every few minutes) so their list opens at once.
+  useEffect(() => {
+    fetchUpcoming(data.trusted)
+    const id = setInterval(() => fetchUpcoming(data.trusted), 5 * 60_000)
+    return () => clearInterval(id)
+  }, [data.trusted])
+
   const myVisit = me ? data.visitors.find((v) => samePerson(toPerson(v), me)) : undefined
   const meAsPerson = me ? toPerson(me) : undefined
+
+  /** Checking in: an empty place among the people in the space. */
+  const checkInTile = canAct && (mode === "tablet" || !myVisit) && (
+    <button type="button" onClick={() => (me ? act({ type: "checkin" }, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))} className="press flex w-[76px] flex-col items-center gap-1 text-center">
+      <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-[#B9A79C] text-3xl font-light leading-none text-[#60514F]">
+        +
+      </span>
+      <span className="w-full text-sm font-semibold">Check in</span>
+    </button>
+  )
 
   return (
     <div className={`min-h-screen bg-[#FAF4EF] text-[#2B1E1C] ${mode === "tablet" ? "pb-44" : "pb-40"}`}>
@@ -379,15 +396,6 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
             <H2>
               In the space <span className="font-medium text-[#60514F]">· {data.peopleCount}</span>
             </H2>
-            {canAct && (mode === "tablet" || !myVisit) && (
-              <button
-                type="button"
-                onClick={() => (me ? act({ type: "checkin" }, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))}
-                className="flex h-12 shrink-0 items-center gap-2 rounded-full bg-[#2B1E1C] px-5 font-semibold text-white"
-              >
-                Check in
-              </button>
-            )}
           </div>
           {!data.trusted ? (
             <p className="text-[#60514F]">
@@ -399,8 +407,6 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
                 </button>
               )}
             </p>
-          ) : data.visitors.length === 0 ? (
-            <p className="text-[#60514F]">Nobody has come in yet today.</p>
           ) : (
             <ul className="flex flex-wrap gap-x-4 gap-y-3">
               {data.visitors.map((v) => (
@@ -412,8 +418,11 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
                   </button>
                 </li>
               ))}
+              {checkInTile && <li>{checkInTile}</li>}
+              {data.visitors.length === 0 && <li className="self-center text-[#60514F]">Nobody has come in yet today.</li>}
             </ul>
           )}
+          {!data.trusted && checkInTile}
         </Card>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -771,6 +780,11 @@ function Welcome({ data, mode, arrivals, now, closesAt, onClose, onProfile, onCl
   }, [closesAt])
   const mmss = `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, "0")}`
   useScrollLock()
+  // Members without a word in #introductions (guests have no Discord to write it in).
+  const noIntro = arrivals.filter((v) => v.discordId && !v.guest && !v.intro)
+  const [origin, setOrigin] = useState<string | null>(null)
+  useEffect(() => setOrigin(window.location.origin), [])
+  const qr = useQr(mode === "tablet" ? (noIntro.length ? data.introductionsUrl : origin && `${origin}/today`) : null)
   const how = arrivals.length > 1 ? `You both came in at ${hm(arrivals[0].arrivedAt)}` : `Checked in at ${hm(arrivals[0].arrivedAt)}`
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3D302E]/90 p-3 sm:p-8">
@@ -841,6 +855,34 @@ function Welcome({ data, mode, arrivals, now, closesAt, onClose, onProfile, onCl
             )}
           </Card>
         </div>
+
+        {noIntro.length > 0 ? (
+          <Card className="flex items-center gap-5">
+            {qr && <div className="h-28 w-28 shrink-0 rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} />}
+            <div className="min-w-0">
+              <H2>{arrivals.length > 1 ? `${andList(noIntro.map((v) => v.name.split(" ")[0]))}, you haven't introduced yourself yet` : "You haven't introduced yourself yet"}</H2>
+              <p className="text-[#60514F]">Share about yourself in the #introductions channel on Discord, so people here know who you are.</p>
+              {mode === "me" ? (
+                <a href={data.introductionsUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#B83300]">
+                  Open #introductions →
+                </a>
+              ) : (
+                <p className="text-sm text-[#60514F]">Scan to open #introductions.</p>
+              )}
+            </div>
+          </Card>
+        ) : (
+          mode === "tablet" &&
+          qr && (
+            <Card className="flex items-center gap-5">
+              <div className="h-28 w-28 shrink-0 rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} />
+              <div className="min-w-0">
+                <H2>Continue on your phone</H2>
+                <p className="text-[#60514F]">Scan to see who is in, what is on today and what needs doing.</p>
+              </div>
+            </Card>
+          )
+        )}
 
         <div className="flex items-center justify-between gap-4">
           <span className="text-[#60514F]">This closes by itself in {mmss}</span>
@@ -1292,15 +1334,49 @@ function EventDetails({ event: e, data, canSteward, onClose, back, onSteward }: 
   )
 }
 
+// The next two weeks, kept from the last time they were fetched (in memory, and in the browser across
+// reloads), so the list opens at once; a fresh copy replaces it as soon as it arrives.
+const UPCOMING = "chb-hub-upcoming"
+let upcomingKept: { trusted: boolean; up: HubUpcoming } | null = null
+function keptUpcoming(trusted: boolean): HubUpcoming | null {
+  if (!upcomingKept) {
+    try {
+      upcomingKept = JSON.parse(localStorage.getItem(UPCOMING) ?? "null")
+    } catch {
+      /* private mode: no copy */
+    }
+  }
+  // What a trusted tablet shows is not for one that is no longer trusted, and the other way round is incomplete.
+  return upcomingKept && upcomingKept.trusted === trusted && Array.isArray(upcomingKept.up?.days) ? upcomingKept.up : null
+}
+async function fetchUpcoming(trusted: boolean): Promise<HubUpcoming | null> {
+  try {
+    const r = await fetch("/api/hub/upcoming", { cache: "no-store" })
+    if (!r.ok) return null
+    const up = (await r.json()) as HubUpcoming
+    if (!Array.isArray(up.days)) return null
+    upcomingKept = { trusted, up }
+    try {
+      localStorage.setItem(UPCOMING, JSON.stringify(upcomingKept))
+    } catch {
+      /* private mode */
+    }
+    return up
+  } catch {
+    return null
+  }
+}
+
 function Upcoming({ data, mode, onClose, onSteward, onEvent }: { data: HubToday; mode: Mode; onClose: () => void; onSteward: (e: HubEvent) => void; onEvent: (e: HubEvent) => void }) {
-  const [up, setUp] = useState<HubUpcoming | null>(null)
+  const [up, setUp] = useState<HubUpcoming | null>(() => keptUpcoming(data.trusted))
   const [onlyOpen, setOnlyOpen] = useState(false)
   useEffect(() => {
-    fetch("/api/hub/upcoming", { cache: "no-store" })
-      .then((r) => r.json())
-      .then(setUp)
-      .catch(() => setUp({ days: [] }))
-  }, [])
+    let on = true
+    fetchUpcoming(data.trusted).then((fresh) => on && setUp((kept) => fresh ?? kept ?? { days: [] }))
+    return () => {
+      on = false
+    }
+  }, [data.trusted])
   const open = up?.days.flatMap((d) => d.events).filter((e) => e.needsSteward && e.endMs > Date.now()).length ?? 0
   const days = (up?.days ?? []).map((d) => ({ ...d, events: d.events.filter((e) => e.endMs > Date.now() && (!onlyOpen || e.needsSteward)) })).filter((d) => d.events.length)
   return (
