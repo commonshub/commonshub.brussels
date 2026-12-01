@@ -882,6 +882,7 @@ function Sheets({
   const [by, setBy] = useState<HubPerson[]>([])
   const [title, setTitle] = useState("")
   const [minutes, setMinutes] = useState<number | null>(null)
+  const [step, setStep] = useState<1 | 2>(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const run = async (body: unknown, done: string) => {
@@ -988,48 +989,65 @@ function Sheets({
       const open = data.todos.slice(0, 6)
       const [picked] = [open.find((t) => t.title === title)]
       return (
-        <Modal eyebrow="Thank you!" title="Record a contribution" onClose={close}>
-          <label className="flex flex-col gap-2">
-            <span className="text-lg font-semibold">What did you do?</span>
-            <textarea autoFocus value={title} onChange={(e) => setTitle(e.target.value)} rows={2} maxLength={280} placeholder="e.g. Cleaned the kitchen after the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
-          </label>
-          {open.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-semibold text-[#60514F]">Or pick an open todo</span>
-              <div className="flex flex-wrap gap-2">
-                {open.map((t) => (
-                  <Chip key={t.id} selected={picked?.id === t.id} onClick={() => setTitle(picked?.id === t.id ? "" : t.title)}>
-                    {t.title}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-          )}
-          {mode === "tablet" && (
+        <Modal eyebrow={mode === "tablet" ? `Step ${step} of 2` : "Thank you!"} title={step === 2 ? "Who did it?" : "Record a contribution"} onClose={close}>
+          {step === 1 ? (
             <>
-              <h3 className="text-lg font-semibold">Who?</h3>
+              <label className="flex flex-col gap-2">
+                <span className="text-lg font-semibold">What was done?</span>
+                <textarea autoFocus value={title} onChange={(e) => setTitle(e.target.value)} rows={2} maxLength={280} placeholder="e.g. Cleaned the kitchen after the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
+              </label>
+              {open.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-sm font-semibold text-[#60514F]">Or pick an open todo</span>
+                  <div className="flex flex-wrap gap-2">
+                    {open.map((t) => (
+                      <Chip key={t.id} selected={picked?.id === t.id} onClick={() => setTitle(picked?.id === t.id ? "" : t.title)}>
+                        {t.title}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-col gap-2">
+                <h3 className="text-lg font-semibold">
+                  How long did it take? <span className="font-normal text-[#60514F]">(optional)</span>
+                </h3>
+                <div className="grid grid-cols-4 gap-2">
+                  {[15, 30, 60, 120].map((m) => (
+                    <Chip key={m} selected={minutes === m} onClick={() => setMinutes(minutes === m ? null : m)}>
+                      <span className="whitespace-nowrap text-sm sm:text-base">{m < 60 ? `${m} min` : `${m / 60} h`}</span>
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="-mt-2 rounded-xl bg-[#FAF4EF] px-4 py-3 text-lg">
+                {title.trim()}
+                {minutes ? <span className="text-[#60514F]"> · {minutes < 60 ? `${minutes} min` : `${minutes / 60} h`}</span> : null}
+              </p>
               <PeoplePicker visitors={v} value={people} onChange={setPeople} multi label="People in the space today. Tap one or more." />
             </>
           )}
-          <div className="flex flex-col gap-2">
-            <h3 className="text-lg font-semibold">
-              How long did it take? <span className="font-normal text-[#60514F]">(optional)</span>
-            </h3>
-            <div className="grid grid-cols-4 gap-2">
-              {[15, 30, 60, 120].map((m) => (
-                <Chip key={m} selected={minutes === m} onClick={() => setMinutes(minutes === m ? null : m)}>
-                  <span className="whitespace-nowrap text-sm sm:text-base">{m < 60 ? `${m} min` : `${m / 60} h`}</span>
-                </Chip>
-              ))}
-            </div>
-          </div>
           {err}
-          <Big
-            disabled={busy || title.trim().length < 3 || (mode === "tablet" && people.length === 0)}
-            onClick={() => run({ type: "contribution", title, ...(picked ? { taskId: picked.id } : {}), people, ...(minutes ? { minutes } : {}) }, "Recorded. Thank you for contributing!")}
-          >
-            Record it
-          </Big>
+          {mode === "tablet" && step === 1 ? (
+            <Big disabled={title.trim().length < 3} onClick={() => setStep(2)}>
+              Next: who did it?
+            </Big>
+          ) : (
+            <Big
+              disabled={busy || title.trim().length < 3 || (mode === "tablet" && people.length === 0)}
+              onClick={() => run({ type: "contribution", title, ...(picked ? { taskId: picked.id } : {}), people, ...(minutes ? { minutes } : {}) }, "Recorded. Thank you for contributing!")}
+            >
+              {mode === "tablet" && people.length === 0 ? "Pick who did it" : "Record it"}
+            </Big>
+          )}
+          {step === 2 && (
+            <button type="button" onClick={() => setStep(1)} className="press self-center rounded-lg px-2 py-1 font-semibold text-[#B83300]">
+              ← Back
+            </button>
+          )}
         </Modal>
       )
     }
@@ -1078,27 +1096,45 @@ function Sheets({
 function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; run: (b: unknown, d: string) => Promise<string | null>; busy: boolean; error: React.ReactNode; from: HubPerson[]; setFrom: (p: HubPerson[]) => void }) {
   const [to, setTo] = useState<HubPerson[]>([])
   const [message, setMessage] = useState("")
+  const [step, setStep] = useState<1 | 2>(1)
   const others = me ? data.visitors.filter((v) => !samePerson(toPerson(v), me)) : data.visitors
+  const names = andList(to.map((p) => p.name))
+  const send = () => run({ type: "thanks", to, message, ...(from[0] ? { from: from[0] } : {}) }, `Thanks sent to ${names}, in #praise on Discord.`)
   return (
-    <Modal title="Thank someone" onClose={onClose}>
-      <h3 className="text-lg font-semibold">Who do you want to thank?</h3>
-      <PeoplePicker visitors={others} value={to} onChange={setTo} multi label="People in the space today. Tap one or more." />
-      <label className="flex flex-col gap-2">
-        <span className="text-lg font-semibold">For what?</span>
-        <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} maxLength={500} placeholder="e.g. for the amazing soup at the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
-      </label>
-      {mode === "tablet" && (
+    <Modal eyebrow={mode === "tablet" ? `Step ${step} of 2` : undefined} title={step === 2 ? "Who is it from?" : "Thank someone"} onClose={onClose}>
+      {step === 1 ? (
         <>
-          <h3 className="text-lg font-semibold">
-            From <span className="font-normal text-[#60514F]">(optional)</span>
-          </h3>
-          <PeoplePicker visitors={data.visitors} value={from} onChange={setFrom} label="In the space today" />
+          <h3 className="text-lg font-semibold">Who do you want to thank?</h3>
+          <PeoplePicker visitors={others} value={to} onChange={setTo} multi label="People in the space today. Tap one or more." />
+          <label className="flex flex-col gap-2">
+            <span className="text-lg font-semibold">For what?</span>
+            <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} maxLength={500} placeholder="e.g. for the amazing soup at the potluck" className="resize-none rounded-xl border-2 border-[#EFE2D8] px-4 py-3 text-lg focus:border-[#2B1E1C]" />
+          </label>
+        </>
+      ) : (
+        <>
+          <p className="-mt-2 rounded-xl bg-[#FAF4EF] px-4 py-3 text-lg">
+            Thanks to <strong>{names}</strong>
+            {message.trim() ? ` ${message.trim()}` : ""}
+          </p>
+          <PeoplePicker visitors={data.visitors.filter((v) => !to.some((t) => samePerson(t, toPerson(v))))} value={from} onChange={setFrom} label="In the space today. Optional: skip it to send the thanks without a name." />
         </>
       )}
       {error}
-      <Big tone="teal" disabled={busy || to.length === 0} onClick={() => run({ type: "thanks", to, message, ...(from[0] ? { from: from[0] } : {}) }, `Thanks sent to ${andList(to.map((p) => p.name))}, in #praise on Discord.`)}>
-        {to.length ? `Send thanks to ${andList(to.map((p) => p.name))}` : "Pick who to thank"}
-      </Big>
+      {mode === "tablet" && step === 1 ? (
+        <Big tone="teal" disabled={to.length === 0} onClick={() => setStep(2)}>
+          {to.length ? "Next: who is it from?" : "Pick who to thank"}
+        </Big>
+      ) : (
+        <Big tone="teal" disabled={busy || to.length === 0} onClick={send}>
+          {to.length ? `Send thanks to ${names}` : "Pick who to thank"}
+        </Big>
+      )}
+      {step === 2 && (
+        <button type="button" onClick={() => setStep(1)} className="press self-center rounded-lg px-2 py-1 font-semibold text-[#B83300]">
+          ← Back
+        </button>
+      )}
       <p className="text-center text-sm text-[#60514F]">Posted in #praise on the community&apos;s Discord.</p>
     </Modal>
   )
