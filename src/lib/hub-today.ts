@@ -208,6 +208,7 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
     doneToday: tasks.t.filter((t) => t.done && !!t.doneAt && dayKey(t.doneAt) === day).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)),
     ...(tasks.ok ? {} : { todosUnavailable: true }),
     tasklistUrl: TASKLIST_URL,
+    introductionsUrl: `https://discord.com/channels/${settings.discord.guildId}/${settings.discord.channels.introductions}`,
     rewardPerHour: REWARD_PER_HOUR,
     welcomeMinutes: WELCOME_MINUTES,
   }
