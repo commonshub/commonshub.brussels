@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type React from "react"
 
 import { getProxiedImageUrl } from "@/lib/image-proxy"
-import { andList, type HubEvent, type HubPerson, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
+import { andList, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
 
 /**
  * "Today at the Commons Hub": who is in the space, what is on, who is on
@@ -52,6 +52,30 @@ type Sheet =
 const PALETTE = ["#F6C9A8", "#CFE5C8", "#E8D3F0", "#F3E2A6", "#BFE3E0", "#C8D9F2", "#F2C8D3", "#D6E4C2"]
 const tint = (name: string) => PALETTE[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length]
 
+/**
+ * Always through this site's own proxy, by path: the absolute form is built from an address only the
+ * server knows, so a photo drawn in the browser (a profile, a new arrival) pointed nowhere.
+ */
+const photoUrl = (src: string) => getProxiedImageUrl(src, undefined, { relative: true })
+
+/** A QR code as inline SVG, drawn in the browser. */
+function useQr(url: string | null | undefined) {
+  const [qr, setQr] = useState<string | null>(null)
+  useEffect(() => {
+    setQr(null)
+    if (!url) return
+    let on = true
+    import("qrcode")
+      .then((q) => q.toString(url, { type: "svg", margin: 0, color: { dark: "#2B1E1C", light: "#FFFFFF" } }))
+      .then((svg) => on && setQr(svg))
+      .catch(() => {})
+    return () => {
+      on = false
+    }
+  }, [url])
+  return qr
+}
+
 function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; size?: number }) {
   const [broken, setBroken] = useState(false)
   const img = useRef<HTMLImageElement>(null)
@@ -66,7 +90,7 @@ function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; s
       if (!on || !src || !img.current || img.current.naturalWidth > 0) return
       const probe = new Image()
       probe.onerror = () => on && setBroken(true)
-      probe.src = getProxiedImageUrl(src)
+      probe.src = photoUrl(src)
     })
     return () => {
       on = false
@@ -78,12 +102,12 @@ function Avatar({ name, src, size = 56 }: { name: string; src?: string | null; s
     const t = setTimeout(() => {
       const probe = new Image()
       probe.onload = () => setBroken(false)
-      probe.src = getProxiedImageUrl(src)
+      probe.src = photoUrl(src)
     }, 4000)
     return () => clearTimeout(t)
   }, [broken, src])
   const style = { width: size, height: size, fontSize: Math.round(size * 0.4) }
-  if (src && !broken) return <img ref={img} src={getProxiedImageUrl(src)} alt="" onError={() => setBroken(true)} className="shrink-0 rounded-full object-cover" style={style} />
+  if (src && !broken) return <img ref={img} src={photoUrl(src)} alt="" onError={() => setBroken(true)} className="shrink-0 rounded-full object-cover" style={style} />
   return (
     <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-full font-semibold text-[#2B1E1C]" style={{ ...style, background: tint(name) }}>
       {name.trim().charAt(0).toUpperCase() || "?"}
@@ -426,7 +450,15 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
           {/* On shift today */}
           <Card className="flex flex-col gap-3">
             <H2>On shift today</H2>
-            <ShiftsToday data={data} onEvent={(event) => setSheet({ kind: "event", event })} />
+            <ShiftsToday
+              data={data}
+              onEvent={(event) => setSheet({ kind: "event", event })}
+              onPerson={(p) => {
+                // In the space today: their full profile. Otherwise what the shift says about them.
+                const key = personKey(p.discordId ? { discordId: p.discordId, name: p.name } : { name: p.name })
+                setSheet({ kind: "profile", visitor: data.visitors.find((v) => v.key === key) ?? { key, name: p.name, avatar: p.avatar, arrivedAt: 0, guest: false, ...(p.discordId ? { discordId: p.discordId } : {}) } })
+              }}
+            />
             {canAct ? (
               <button
                 type="button"
@@ -519,10 +551,14 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
               <strong>{plural(data.doneToday.length, "thing")} done today</strong> · {data.doneToday.map((t) => `${t.title}${t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}`).join(" · ")}
             </p>
           )}
-          <a href={data.tasklistUrl} target="_blank" rel="noreferrer" className="mt-2 self-start text-sm text-[#60514F] underline">
-            Open the list on tasklist.sh
-          </a>
+          {mode === "me" && (
+            <a href={data.tasklistUrl} target="_blank" rel="noreferrer" className="mt-2 self-start text-sm text-[#60514F] underline">
+              Open the list on tasklist.sh
+            </a>
+          )}
         </Card>
+
+        {mode === "tablet" && <OnYourPhone />}
       </div>
 
       {/* The three big actions */}
@@ -595,7 +631,25 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
   )
 }
 
-function ShiftsToday({ data, onEvent }: { data: HubToday; onEvent: (e: HubEvent) => void }) {
+/** The tablet's page, to take along: a QR code to /today. */
+function OnYourPhone() {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => setUrl(`${window.location.origin}/today`), [])
+  const qr = useQr(url)
+  if (!url || !qr) return null
+  return (
+    <Card className="flex items-center gap-5">
+      <div className="h-28 w-28 shrink-0 rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} />
+      <div className="min-w-0">
+        <H2>Open this page on your phone</H2>
+        <p className="text-[#60514F]">Scan to see who is in, what is on today and what needs doing.</p>
+        <p className="break-all text-sm text-[#60514F]">{url.replace(/^https?:\/\//, "")}</p>
+      </div>
+    </Card>
+  )
+}
+
+function ShiftsToday({ data, onEvent, onPerson }: { data: HubToday; onEvent: (e: HubEvent) => void; onPerson: (p: HubShift["people"][number]) => void }) {
   /** The event a gap is for: tapping the gap opens its details, as under "Happening today". */
   const eventOf = (g: { startMs: number; endMs: number }) => data.events.find((e) => e.needsSteward && e.startMs < g.endMs && e.endMs > g.startMs) ?? data.events.find((e) => !e.cancelled && e.startMs < g.endMs && e.endMs > g.startMs)
   const rows = [
@@ -610,7 +664,9 @@ function ShiftsToday({ data, onEvent }: { data: HubToday; onEvent: (e: HubEvent)
           <li key={`s${r.startMs}-${r.s.endMs}`} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${r.s.endMs <= data.now ? "bg-[#F1EEE9]" : "bg-[#E6F3EC]"}`}>
             <span className="flex -space-x-2">
               {r.s.people.map((p) => (
-                <Avatar key={p.name} name={p.name} src={p.avatar} size={36} />
+                <button key={p.name} type="button" onClick={() => onPerson(p)} aria-label={`Get to know ${p.name}`} className="press rounded-full">
+                  <Avatar name={p.name} src={p.avatar} size={36} />
+                </button>
               ))}
             </span>
             <span className="min-w-0">
@@ -722,9 +778,9 @@ function Welcome({ data, mode, arrivals, now, closesAt, onClose, onProfile, onCl
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="flex">
             {arrivals.map((v, i) => (
-              <span key={v.key} className={`rounded-full border-[6px] border-[#FAF4EF] ${i ? "-ml-7" : ""}`}>
+              <button key={v.key} type="button" onClick={() => onProfile(v)} aria-label={`Get to know ${v.name}`} className={`press rounded-full border-[6px] border-[#FAF4EF] ${i ? "-ml-7" : ""}`}>
                 <Avatar name={v.name} src={v.avatar} size={120} />
-              </span>
+              </button>
             ))}
           </div>
           <h2 className="font-display text-4xl font-bold leading-tight sm:text-5xl">Welcome home, {names}!</h2>
@@ -1052,6 +1108,7 @@ function Profile({ visitor: v, mode, isMe, onClose, onCheckOut, busy, error }: {
   useScrollLock()
   const [more, setMore] = useState(false)
   const long = (v.intro?.length ?? 0) > 280
+  const here = v.arrivedAt > 0
   return (
     <div className="fixed inset-0 z-[55] flex items-center justify-center overscroll-contain bg-[#2B1E1C]/70 p-4 sm:p-10" onClick={onClose}>
       <section role="dialog" aria-modal="true" aria-label={v.name} onClick={(e) => e.stopPropagation()} className="relative flex max-h-[90dvh] w-full max-w-xl flex-col items-center gap-4 overflow-y-auto overscroll-contain rounded-3xl bg-white p-8 text-center sm:p-10">
@@ -1061,7 +1118,7 @@ function Profile({ visitor: v, mode, isMe, onClose, onCheckOut, busy, error }: {
         <Avatar name={v.name} src={v.avatar?.replace(/size=\d+/, "size=512")} size={180} />
         <h2 className="font-display text-4xl font-bold">{v.name}</h2>
         <p className="text-[#60514F]">
-          Here since {hm(v.arrivedAt)}
+          {here ? `Here since ${hm(v.arrivedAt)}` : "Not in the space right now"}
           {v.guest ? " · guest" : ""}
         </p>
         {v.intro ? (
@@ -1074,9 +1131,9 @@ function Profile({ visitor: v, mode, isMe, onClose, onCheckOut, busy, error }: {
             )}
           </div>
         ) : (
-          <p className="text-[#60514F]">{v.guest ? "Visiting the hub today." : "No introduction yet."}</p>
+          here && <p className="text-[#60514F]">{v.guest ? "Visiting the hub today." : "No introduction yet."}</p>
         )}
-        {!isMe && <p className="text-lg italic text-[#8F2800]">“I&apos;m in the space today, come talk to me!”</p>}
+        {!isMe && here && <p className="text-lg italic text-[#8F2800]">“I&apos;m in the space today, come talk to me!”</p>}
         {error}
         {onCheckOut && (
           <div className="mt-2 flex w-full flex-col items-center gap-1.5 border-t border-[#EFE2D8] pt-5">
@@ -1155,18 +1212,7 @@ function Pair({ onClose }: { onClose: () => void }) {
 /** An event or a booking: when, where, what it is about, who stewards it (as tapping one on /tablet/shifts shows). */
 function EventDetails({ event: e, data, canSteward, onClose, back, onSteward }: { event: HubEvent; data: HubToday; canSteward: boolean; onClose: () => void; back?: boolean; onSteward: () => void }) {
   const over = e.endMs <= Date.now()
-  const [qr, setQr] = useState<string | null>(null)
-  useEffect(() => {
-    if (!e.url) return
-    let on = true
-    import("qrcode")
-      .then((q) => q.toString(e.url!, { type: "svg", margin: 0, color: { dark: "#2B1E1C", light: "#FFFFFF" } }))
-      .then((svg) => on && setQr(svg))
-      .catch(() => {})
-    return () => {
-      on = false
-    }
-  }, [e.url])
+  const qr = useQr(e.url)
   return (
     <Modal title={e.title} eyebrow={`${dayLabel(e.shift.day, data.day)} · ${hm(e.startMs)} – ${hm(e.endMs)}`} onClose={onClose}>
       {e.rooms.length > 0 && <p className="-mt-3 text-lg text-[#60514F]">{e.rooms.join(", ")}</p>}
