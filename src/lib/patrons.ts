@@ -44,7 +44,7 @@ export const PATRON_PROFILES: Record<string, PatronProfile> = {
   "Jan Willems": { photo: "/images/patrons/jan-willems.jpg", url: "https://www.linkedin.com/in/jmwillems" },
   "Alain Boribon": { photo: "/images/patrons/alain.jpg", url: "https://www.linkedin.com/in/alain-boribon-02298a144/" },
   BeImpact: { photo: "/images/patrons/beimpact.svg", logo: true, url: "https://beimpact.org/" },
-  Bastien: { name: "Bastien Van Wylick", photo: "/images/patrons/bastien.jpg" },
+  Bastien: { name: "Bastien Van Wylick", photo: "/images/patrons/bastien.jpg", url: "https://www.linkedin.com/in/bastien-van-wylick-90160b26/" },
 }
 
 export interface Patron extends PatronProfile {
