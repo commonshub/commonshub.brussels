@@ -246,10 +246,57 @@ function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }
 
 // ── the building blocks ─────────────────────────────────────────────────────
 
-function Modal({ title, eyebrow, onClose, children, wide }: { title: string; eyebrow?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+/**
+ * What someone was writing when a tap beside the modal closed it: kept for a
+ * few seconds, so that opening it again brings it back. Short on purpose: on
+ * the hub's tablet the next person is someone else.
+ */
+const DRAFT_MS = 15_000
+const draftKey = (kind: string) => `chb-hub-draft-${kind}`
+function keepDraft(kind: string, draft: object) {
+  try {
+    localStorage.setItem(draftKey(kind), JSON.stringify({ at: Date.now(), draft }))
+    setTimeout(() => {
+      try {
+        const kept = JSON.parse(localStorage.getItem(draftKey(kind)) ?? "null")
+        if (kept && Date.now() - kept.at >= DRAFT_MS) localStorage.removeItem(draftKey(kind))
+      } catch {}
+    }, DRAFT_MS + 500)
+  } catch {}
+}
+function keptDraft<T>(kind: string): T | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(draftKey(kind)) ?? "null")
+    return kept && Date.now() - kept.at < DRAFT_MS ? (kept.draft as T) : null
+  } catch {
+    return null
+  }
+}
+function dropDraft(kind: string) {
+  try {
+    localStorage.removeItem(draftKey(kind))
+  } catch {}
+}
+type ContributionDraft = { title: string; minutes: number | null; people: HubPerson[]; step: 1 | 2 }
+type ThanksDraft = { to: HubPerson[]; message: string; from: HubPerson[]; step: 1 | 2 }
+
+/** "We kept what you were writing", with a way to start from nothing (it may be someone else's). */
+function Restored({ onStartOver }: { onStartOver: () => void }) {
+  return (
+    <p className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FFF4D6] px-4 py-2 text-sm">
+      <span>We kept what you were writing.</span>
+      <button type="button" onClick={onStartOver} className="press rounded-lg font-semibold text-[#B83300]">
+        Start over
+      </button>
+    </p>
+  )
+}
+
+/** `onDismiss`: a tap beside the modal, when that is not the same as closing it with the ×. */
+function Modal({ title, eyebrow, onClose, onDismiss, children, wide }: { title: string; eyebrow?: string; onClose: () => void; onDismiss?: () => void; children: React.ReactNode; wide?: boolean }) {
   useScrollLock()
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-[#2B1E1C]/70 sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-[#2B1E1C]/70 sm:items-center sm:p-6" onClick={onDismiss ?? onClose}>
       <section role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`flex max-h-[92dvh] w-full flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-6 text-[#2B1E1C] sm:rounded-3xl sm:p-8 ${wide ? "max-w-3xl" : "max-w-2xl"}`}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -941,11 +988,18 @@ function Sheets({
   say: (t: string) => void
   refresh: () => Promise<void>
 }) {
-  const [people, setPeople] = useState<HubPerson[]>([])
-  const [by, setBy] = useState<HubPerson[]>([])
-  const [title, setTitle] = useState("")
-  const [minutes, setMinutes] = useState<number | null>(null)
-  const [step, setStep] = useState<1 | 2>(1)
+  // A contribution or a thank-you closed by a tap beside it a moment ago: back as it was.
+  const [draft] = useState(() => (sheet.kind === "contribution" ? keptDraft<ContributionDraft>("contribution") : null))
+  const [thanksDraft] = useState(() => (sheet.kind === "thanks" ? keptDraft<ThanksDraft>("thanks") : null))
+  const [restored, setRestored] = useState(!!draft)
+  useEffect(() => {
+    if (sheet.kind === "contribution" || sheet.kind === "thanks") dropDraft(sheet.kind)
+  }, [sheet.kind])
+  const [people, setPeople] = useState<HubPerson[]>(draft?.people ?? [])
+  const [by, setBy] = useState<HubPerson[]>(thanksDraft?.from ?? [])
+  const [title, setTitle] = useState(draft?.title ?? "")
+  const [minutes, setMinutes] = useState<number | null>(draft?.minutes ?? null)
+  const [step, setStep] = useState<1 | 2>(draft?.step ?? 1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const run = async (body: unknown, done: string) => {
@@ -1052,7 +1106,14 @@ function Sheets({
       const open = data.todos.slice(0, 6)
       const [picked] = [open.find((t) => t.title === title)]
       return (
-        <Modal eyebrow={mode === "tablet" ? `Step ${step} of 2` : "Thank you!"} title={step === 2 ? "Who did it?" : "Record a contribution"} onClose={close}>
+        <Modal eyebrow={mode === "tablet" ? `Step ${step} of 2` : "Thank you!"} title={step === 2 ? "Who did it?" : "Record a contribution"}
+          onClose={close}
+          onDismiss={() => {
+            if (title.trim() || minutes || people.length) keepDraft("contribution", { title, minutes, people, step } satisfies ContributionDraft)
+            close()
+          }}
+        >
+          {restored && <Restored onStartOver={() => (setTitle(""), setMinutes(null), setPeople([]), setStep(1), setRestored(false))} />}
           {step === 1 ? (
             <>
               <label className="flex flex-col gap-2">
@@ -1117,7 +1178,7 @@ function Sheets({
 
     case "thanks": {
       const [from, setFrom] = [people.slice(-1), (p: HubPerson[]) => setPeople(p)]
-      return <Thanks data={data} mode={mode} me={me} onClose={close} run={run} busy={busy} error={err} from={from} setFrom={setFrom} />
+      return <Thanks data={data} mode={mode} me={me} onClose={close} run={run} busy={busy} error={err} from={from} setFrom={setFrom} draft={thanksDraft} />
     }
 
     case "checkin":
@@ -1159,15 +1220,23 @@ function Sheets({
   }
 }
 
-function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom }: { data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; run: (b: unknown, d: string) => Promise<string | null>; busy: boolean; error: React.ReactNode; from: HubPerson[]; setFrom: (p: HubPerson[]) => void }) {
-  const [to, setTo] = useState<HubPerson[]>([])
-  const [message, setMessage] = useState("")
-  const [step, setStep] = useState<1 | 2>(1)
+function Thanks({ data, mode, me, onClose, run, busy, error, from, setFrom, draft }: { data: HubToday; mode: Mode; me?: HubPerson; onClose: () => void; run: (b: unknown, d: string) => Promise<string | null>; busy: boolean; error: React.ReactNode; from: HubPerson[]; setFrom: (p: HubPerson[]) => void; draft?: ThanksDraft | null }) {
+  const [to, setTo] = useState<HubPerson[]>(draft?.to ?? [])
+  const [message, setMessage] = useState(draft?.message ?? "")
+  const [step, setStep] = useState<1 | 2>(draft?.step ?? 1)
+  const [restored, setRestored] = useState(!!draft)
   const others = me ? data.visitors.filter((v) => !samePerson(toPerson(v), me)) : data.visitors
   const names = andList(to.map((p) => p.name))
   const send = () => run({ type: "thanks", to, message, ...(from[0] ? { from: from[0] } : {}) }, `Thanks sent to ${names}, in #praise on Discord.`)
   return (
-    <Modal eyebrow={mode === "tablet" ? `Step ${step} of 2` : undefined} title={step === 2 ? "Who is it from?" : "Thank someone"} onClose={onClose}>
+    <Modal eyebrow={mode === "tablet" ? `Step ${step} of 2` : undefined} title={step === 2 ? "Who is it from?" : "Thank someone"}
+      onClose={onClose}
+      onDismiss={() => {
+        if (to.length || message.trim() || from.length) keepDraft("thanks", { to, message, from, step } satisfies ThanksDraft)
+        onClose()
+      }}
+    >
+      {restored && <Restored onStartOver={() => (setTo([]), setMessage(""), setFrom([]), setStep(1), setRestored(false))} />}
       {step === 1 ? (
         <>
           <h3 className="text-lg font-semibold">Who do you want to thank?</h3>
