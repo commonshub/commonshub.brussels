@@ -39,9 +39,10 @@ export const PATRON_PROFILES: Record<string, PatronProfile> = {
   "Timothée": { name: "Timothée Brès", photo: "/images/patrons/timothee.jpg", url: "https://www.linkedin.com/in/timothee-bres" },
   Kris: { name: "Kris Decoodt", photo: "/images/patrons/kris.jpg", url: "https://www.linkedin.com/in/krisdecoodt" },
   "Kévin": { name: "Kevin Sundar Raj", photo: "/images/patrons/kevin.jpg", url: "https://www.linkedin.com/in/kevin-sundar-raj-92261b33" },
-  Vincent: { name: "Vincent Truyens", url: "https://www.linkedin.com/in/vincenttruyens" },
+  Vincent: { name: "Vincent Truyens", photo: "/images/patrons/vincent.jpg", url: "https://www.linkedin.com/in/vincenttruyens" },
   Leen: { name: "Leen Schelfhout", photo: "/images/patrons/leen.jpg", url: "https://www.linkedin.com/in/leen-schelfhout" },
-  "Jan Willems": { url: "https://www.linkedin.com/in/jmwillems" },
+  "Jan Willems": { photo: "/images/patrons/jan-willems.jpg", url: "https://www.linkedin.com/in/jmwillems" },
+  "Alain Boribon": { photo: "/images/patrons/alain.jpg", url: "https://www.linkedin.com/in/alain-boribon-02298a144/" },
   BeImpact: { photo: "/images/patrons/beimpact.svg", logo: true, url: "https://beimpact.org/" },
   Bastien: { name: "Bastien Van Wylick", photo: "/images/patrons/bastien.jpg" },
 }
