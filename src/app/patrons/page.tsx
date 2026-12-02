@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { BecomePatron } from "@/components/patrons/become-patron"
 import { loadDebtLedger } from "@/lib/debt"
 import { patronsFromLedger, type Patron, type PatronTier } from "@/lib/patrons"
 
@@ -9,15 +10,13 @@ export const revalidate = 86_400
 
 export const metadata: Metadata = {
   title: "Patrons | Commons Hub Brussels",
-  description: "The people and companies whose money opened the Commons Hub Brussels in 2024, and how to become a patron.",
+  description: "The people and companies who lent the money that opened the Commons Hub Brussels in 2024, interest-free, and how to become a patron.",
   openGraph: {
     title: "The patrons of the Commons Hub Brussels",
-    description: "The people and companies whose money opened the Commons Hub in 2024.",
+    description: "The people and companies who lent the money that opened the Commons Hub in 2024, interest-free.",
     images: ["/images/ogimage-default.jpg"],
   },
 }
-
-const BECOME = "/pay?description=patronage"
 
 /** Whole euros: "€66,000". */
 const formatEuro = (n: number) => `€${Math.round(n).toLocaleString("en-GB")}`
@@ -43,7 +42,7 @@ function Face({ patron }: { patron: Patron }) {
     <>
       {patron.photo ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={patron.photo} alt="" loading="lazy" className={`${face} rounded-full bg-muted object-cover`} />
+        <img src={patron.photo} alt="" loading="lazy" className={`${face} rounded-full ${patron.logo ? "border border-border bg-white object-contain p-3" : "bg-muted object-cover"}`} />
       ) : (
         <span aria-hidden className={`${face} flex items-center justify-center rounded-full bg-primary/10 font-bold text-primary`}>
           {initials(patron.name)}
@@ -74,8 +73,8 @@ export default async function PatronsPage() {
       <p className="text-sm font-semibold uppercase tracking-wider text-primary">Thank you</p>
       <h1 className="mt-1 text-4xl font-extrabold text-foreground sm:text-5xl">Our patrons</h1>
       <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-        In 2024, {patrons.length} people and companies put in <strong className="text-foreground">{formatEuro(total)}</strong> to open the Commons Hub Brussels. No bank, no investor fund: a
-        community that decided this place should exist. Their money is an interest-free loan, recorded in the open in our{" "}
+        In 2024, {patrons.length} people and companies lent <strong className="text-foreground">{formatEuro(total)}</strong> to open the Commons Hub Brussels. No bank, no investor fund: a
+        community that decided this place should exist. Each of them gave the community an <strong className="text-foreground">interest-free loan</strong>, recorded in the open in our{" "}
         <Link href="/debt" className="text-primary underline underline-offset-2">
           debt ledger
         </Link>
@@ -101,20 +100,23 @@ export default async function PatronsPage() {
       <section className="mt-16 rounded-2xl border border-primary bg-primary/5 p-6 sm:p-10">
         <h2 className="text-3xl font-extrabold text-foreground">Become a patron</h2>
         <p className="mt-3 max-w-2xl text-lg text-muted-foreground">
-          The hub runs on what its community puts in. Join the people above at one of three levels, and help keep a place for the commons in the heart of Brussels.
+          Becoming a patron means giving the community an <strong className="text-foreground">interest-free loan</strong>. It is not a donation, and not an investment that pays a return: you lend
+          the hub money so that a place for the commons can exist in the heart of Brussels.
         </p>
-        <ul className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
-          {[...tiers].reverse().map(({ tier }) => (
-            <li key={tier} className="rounded-xl border border-border bg-card px-1 py-4 text-center">
-              <span className="block whitespace-nowrap text-lg font-extrabold text-foreground sm:text-2xl">{formatEuro(tier)}</span>
-            </li>
-          ))}
+        <ul className="mt-4 max-w-2xl list-disc space-y-1 pl-5 text-muted-foreground">
+          <li>No interest: what you lend is what the hub owes you.</li>
+          <li>
+            Your loan is written in the public{" "}
+            <Link href="/debt" className="text-primary underline underline-offset-2">
+              debt ledger
+            </Link>{" "}
+            as a debt token in your name.
+          </li>
+          <li>You can redeem it against the space and what the community offers, or pass it on to another member.</li>
         </ul>
-        <Link href={BECOME} className="mt-6 inline-flex h-14 items-center justify-center rounded-xl bg-primary px-8 text-lg font-bold text-primary-foreground hover:opacity-90">
-          Become a patron
-        </Link>
+        <BecomePatron tiers={[...tiers].reverse().map((t) => t.tier)} />
         <p className="mt-4 text-sm text-muted-foreground">
-          By bank transfer. Want to talk first?{" "}
+          By bank transfer; the next page has the details. Want to talk first?{" "}
           <a href="mailto:hello@commonshub.brussels" className="text-primary underline underline-offset-2">
             hello@commonshub.brussels
           </a>
