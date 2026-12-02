@@ -1,8 +1,8 @@
 /**
- * The founding patrons: the people and companies whose money opened the
- * Commons Hub in 2024.
+ * The patrons: the people and companies whose money opened the Commons Hub
+ * in 2024, as interest-free loans or as donations.
  *
- * Who and how much comes from the debt ledger (lib/debt.ts, the stewards'
+ * For the loans, who and how much comes from the debt ledger (lib/debt.ts, the stewards'
  * sheet behind /debt): every mint marked "Initial funding". Nothing is copied
  * here, so the page always adds up to the ledger. What the ledger does not
  * hold, a face and a link, is in PATRON_PROFILES, by the name the ledger uses.
@@ -43,9 +43,33 @@ export const PATRON_PROFILES: Record<string, PatronProfile> = {
   Leen: { name: "Leen Schelfhout", photo: "/images/patrons/leen.jpg", url: "https://www.linkedin.com/in/leen-schelfhout" },
   "Jan Willems": { photo: "/images/patrons/jan-willems.jpg", url: "https://www.linkedin.com/in/jmwillems" },
   "Alain Boribon": { photo: "/images/patrons/alain.jpg", url: "https://www.linkedin.com/in/alain-boribon-02298a144/" },
-  BeImpact: { photo: "/images/patrons/beimpact.svg", logo: true, url: "https://beimpact.org/" },
   Bastien: { name: "Bastien Van Wylick", photo: "/images/patrons/bastien.jpg", url: "https://www.linkedin.com/in/bastien-van-wylick-90160b26/" },
 }
+
+/**
+ * Those who gave rather than lent: the explicit donations of 2,000 euros or
+ * more to the hub, as the bank statements name them. Kept here by hand: there
+ * are few, and the books (not the debt ledger) are their record.
+ */
+export interface Donor extends PatronProfile {
+  name: string
+  amount: number
+  /** The day the bank received it. */
+  date: string
+}
+
+export const DONORS: Donor[] = [
+  // "Donation de Reboot Democracy ASBL pour fonctionnement Citizen Spring ASBL": Agora's non-profit.
+  { name: "Agora", amount: 35_000, date: "2024-10-02", photo: "/images/patrons/agora.png", url: "http://agorabelgium.be/" },
+  // "Don Be Impact", paid through Solifin.
+  { name: "BeImpact", amount: 2_500, date: "2024-06-13", photo: "/images/patrons/beimpact.svg", logo: true, url: "https://beimpact.org/" },
+]
+
+/**
+ * In the ledger as initial funding, but a donation by the bank's record: a
+ * donor, not a lender. To drop from here once the ledger is corrected.
+ */
+const NOT_A_LOAN = new Set(["BeImpact"])
 
 export interface Patron extends PatronProfile {
   /** The name in the ledger. */
@@ -70,7 +94,7 @@ export function tierOf(amount: number): PatronTier | null {
 export function patronsFromLedger(ledger: Pick<DebtLedger, "transactions">, profiles: Record<string, PatronProfile> = PATRON_PROFILES): Patrons {
   const byName = new Map<string, { amount: number; since: string }>()
   for (const t of ledger.transactions) {
-    if (t.type !== "MINT" || !INITIAL_FUNDING.test(t.comment.trim())) continue
+    if (t.type !== "MINT" || !INITIAL_FUNDING.test(t.comment.trim()) || NOT_A_LOAN.has(t.name)) continue
     const p = byName.get(t.name)
     byName.set(t.name, { amount: (p?.amount ?? 0) + t.amount, since: p && p.since < t.date ? p.since : t.date })
   }
