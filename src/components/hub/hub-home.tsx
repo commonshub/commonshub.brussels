@@ -4,7 +4,9 @@ import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type React from "react"
 
+import { TabletBoard } from "@/components/tablet/tablet-board"
 import { getProxiedImageUrl } from "@/lib/image-proxy"
+import type { TabletData } from "@/lib/tablet-data"
 import { andList, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
 
 /**
@@ -48,6 +50,7 @@ type Sheet =
   | { kind: "steward"; event: StewardTarget }
   | { kind: "profile"; visitor: HubVisitor }
   | { kind: "pair" }
+  | { kind: "shifts" }
 
 const PALETTE = ["#F6C9A8", "#CFE5C8", "#E8D3F0", "#F3E2A6", "#BFE3E0", "#C8D9F2", "#F2C8D3", "#D6E4C2"]
 const tint = (name: string) => PALETTE[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length]
@@ -486,9 +489,15 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
                 {data.joinShift ? "Join the shift →" : "Start a shift →"}
               </button>
             ) : (
-              <Link href="/tablet/shifts" className="mt-auto self-start font-semibold text-[#B83300]">
-                See the shifts →
-              </Link>
+              mode === "tablet" ? (
+                <button type="button" onClick={() => setSheet({ kind: "shifts" })} className="press mt-auto self-start rounded-lg font-semibold text-[#B83300]">
+                  See the shifts →
+                </button>
+              ) : (
+                <Link href="/shifts" className="mt-auto self-start font-semibold text-[#B83300]">
+                  See the shifts →
+                </Link>
+              )
             )}
           </Card>
         </div>
@@ -573,7 +582,18 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
       {/* The three big actions */}
       <nav aria-label="Actions" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EFE2D8] bg-[#FAF4EF]/95 backdrop-blur">
         <div className="mx-auto grid max-w-4xl grid-cols-3 gap-2 px-4 py-3 sm:gap-3 sm:px-8 sm:py-4">
-          <Link href={mode === "me" ? "/shifts" : "/tablet/shifts"} className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FF4C02] p-2 text-center text-base font-bold leading-tight text-white sm:min-h-[120px] sm:text-xl">
+          {/* On the tablet the calendar opens over this page: a page of its own would leave no way back. */}
+          {mode === "tablet" ? (
+            <button type="button" onClick={() => setSheet({ kind: "shifts" })} className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FF4C02] p-2 text-center text-base font-bold leading-tight text-white sm:min-h-[120px] sm:text-xl">
+            <CalendarIcon />
+            <span>
+              Sign up
+              <br />
+              for a shift
+            </span>
+          </button>
+          ) : (
+            <Link href="/shifts" className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FF4C02] p-2 text-center text-base font-bold leading-tight text-white sm:min-h-[120px] sm:text-xl">
             <CalendarIcon />
             <span>
               Sign up
@@ -581,6 +601,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
               for a shift
             </span>
           </Link>
+          )}
           <button type="button" disabled={!canAct} onClick={() => (primer.current?.focus(), setSheet({ kind: "contribution" }))} className="press flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#FFB900] p-2 text-center text-base font-bold leading-tight text-[#2B1E1C] disabled:opacity-50 sm:min-h-[120px] sm:text-xl">
             <StarIcon />
             <span>
@@ -1132,6 +1153,9 @@ function Sheets({
 
     case "pair":
       return <Pair onClose={close} />
+
+    case "shifts":
+      return <ShiftsCalendar onClose={close} refresh={refresh} />
   }
 }
 
@@ -1430,6 +1454,49 @@ function Upcoming({ data, mode, onClose, onSteward, onEvent }: { data: HubToday;
       <Link href="/events" className="self-center font-semibold text-[#B83300]">
         More on commonshub.brussels/events
       </Link>
+    </Modal>
+  )
+}
+
+/** The week's shifts calendar (what /tablet/shifts shows), over the tablet's home so that closing it is the way back. */
+function ShiftsCalendar({ onClose, refresh }: { onClose: () => void; refresh: () => void }) {
+  const [week, setWeek] = useState(0)
+  const [board, setBoard] = useState<TabletData | null>(null)
+  const [failed, setFailed] = useState(false)
+  const asked = useRef(0)
+  const load = useCallback((w: number) => {
+    const n = ++asked.current
+    setFailed(false)
+    fetch(`/api/tablet/week?week=${w}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d: TabletData) => n === asked.current && setBoard(d))
+      .catch(() => n === asked.current && setFailed(true))
+  }, [])
+  useEffect(() => load(week), [load, week])
+  return (
+    <Modal wide eyebrow="Earn tokens" title="Sign up for a shift" onClose={onClose}>
+      {board ? (
+        <div className={board.week === week ? "" : "opacity-50"}>
+          <TabletBoard
+            days={board.days}
+            week={board.week}
+            trusted={board.trusted}
+            shiftsAvailable={board.shiftsAvailable}
+            rewardAmountPerHour={board.rewardAmountPerHour}
+            // A sign-up or a change: the calendar again, and today's shifts on the page behind.
+            embed={{ onWeek: setWeek, onRefresh: () => (load(week), refresh()) }}
+          />
+        </div>
+      ) : failed ? (
+        <p className="text-[#60514F]">
+          The calendar didn&apos;t load.{" "}
+          <button type="button" onClick={() => load(week)} className="font-semibold text-[#B83300] underline">
+            Try again
+          </button>
+        </p>
+      ) : (
+        <p className="text-[#60514F]">Loading the calendar…</p>
+      )}
     </Modal>
   )
 }
