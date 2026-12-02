@@ -117,32 +117,8 @@ export default async function PatronsPage() {
 
       <section className="mt-16 rounded-2xl border border-primary bg-primary/5 p-6 sm:p-10">
         <h2 className="text-3xl font-extrabold text-foreground">Become a patron</h2>
-        <p className="mt-3 max-w-2xl text-lg text-muted-foreground">
-          Becoming a patron means giving the community an <strong className="text-foreground">interest-free loan</strong>. It is not a donation, and not an investment that pays a return: you lend
-          the hub money so that a place for the commons can exist in the heart of Brussels.
-        </p>
-        <ul className="mt-4 max-w-2xl list-disc space-y-1 pl-5 text-muted-foreground">
-          <li>No interest: what you lend is what the hub owes you.</li>
-          <li>
-            Your loan is written in the public{" "}
-            <Link href="/debt" className="text-primary underline underline-offset-2">
-              debt ledger
-            </Link>{" "}
-            as a debt token in your name.
-          </li>
-          <li>You can redeem it against the space and what the community offers, or pass it on to another member.</li>
-        </ul>
+        <p className="mt-3 max-w-2xl text-lg text-muted-foreground">Help a place for the commons exist in the heart of Brussels: lend the community money, or give it.</p>
         <BecomePatron tiers={[...tiers].reverse().map((t) => t.tier)} />
-        <p className="mt-4 text-sm text-muted-foreground">
-          By bank transfer; the next page has the details. Rather give than lend?{" "}
-          <Link href="/donate" className="text-primary underline underline-offset-2">
-            Make a donation
-          </Link>
-          . Want to talk first?{" "}
-          <a href="mailto:hello@commonshub.brussels" className="text-primary underline underline-offset-2">
-            hello@commonshub.brussels
-          </a>
-        </p>
       </section>
     </div>
   )
