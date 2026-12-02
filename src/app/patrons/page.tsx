@@ -3,14 +3,14 @@ import Link from "next/link"
 
 import { BecomePatron } from "@/components/patrons/become-patron"
 import { loadDebtLedger } from "@/lib/debt"
-import { patronsFromLedger, type Patron, type PatronTier } from "@/lib/patrons"
+import { DONORS, patronsFromLedger, tierOf, type PatronProfile, type PatronTier } from "@/lib/patrons"
 
 /** The ledger is read at most once a day; the page is rebuilt on the same beat. */
 export const revalidate = 86_400
 
 export const metadata: Metadata = {
   title: "Patrons | Commons Hub Brussels",
-  description: "The people and companies who lent the money that opened the Commons Hub Brussels in 2024, interest-free, and how to become a patron.",
+  description: "The people and organisations whose interest-free loans and donations opened the Commons Hub Brussels in 2024, and how to become a patron.",
   openGraph: {
     title: "The patrons of the Commons Hub Brussels",
     description: "The people and companies who lent the money that opened the Commons Hub in 2024, interest-free.",
@@ -36,8 +36,8 @@ const initials = (name: string) =>
     .map((w) => w[0]?.toUpperCase())
     .join("")
 
-function Face({ patron }: { patron: Patron }) {
-  const { face, text } = TIERS[patron.tier]
+function Face({ patron, tier, note }: { patron: PatronProfile & { name: string }; tier: PatronTier; note?: string }) {
+  const { face, text } = TIERS[tier]
   const inner = (
     <>
       {patron.photo ? (
@@ -49,6 +49,7 @@ function Face({ patron }: { patron: Patron }) {
         </span>
       )}
       <span className={`${text} max-w-[11rem] text-center font-semibold leading-tight text-foreground`}>{patron.name}</span>
+      {note && <span className="-mt-1 text-sm text-muted-foreground">{note}</span>}
     </>
   )
   return (
@@ -66,7 +67,8 @@ function Face({ patron }: { patron: Patron }) {
 
 /** /patrons: who put in the money that opened the hub in 2024 (from the debt ledger), and how to join them. */
 export default async function PatronsPage() {
-  const { tiers } = patronsFromLedger(await loadDebtLedger())
+  const { patrons, tiers, total } = patronsFromLedger(await loadDebtLedger())
+  const donated = DONORS.reduce((s, d) => s + d.amount, 0)
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-20 pt-28">
@@ -79,21 +81,39 @@ export default async function PatronsPage() {
         If you have some money that you don&apos;t immediately need, please consider lending it for the community to help us continue this project.
       </p>
 
+      <h2 className="mt-14 text-3xl font-extrabold text-foreground">Interest-free loans</h2>
+      <p className="mt-2 max-w-2xl text-muted-foreground">
+        {patrons.length} people and companies lent {formatEuro(total)} to open the hub in 2024, each recorded in our{" "}
+        <Link href="/debt" className="text-primary underline underline-offset-2">
+          debt ledger
+        </Link>
+        .
+      </p>
       {tiers
         .filter((t) => t.patrons.length > 0)
         .map(({ tier, patrons: inTier }) => (
-          <section key={tier} className="mt-12">
-            <h2 className="flex items-baseline gap-3 border-b border-border pb-2 text-2xl font-bold text-foreground">
+          <section key={tier} className="mt-8">
+            <h3 className="flex items-baseline gap-3 border-b border-border pb-2 text-xl font-bold text-foreground">
               {formatEuro(tier)} patrons
               <span className="text-base font-normal text-muted-foreground">{inTier.length}</span>
-            </h2>
+            </h3>
             <ul className={`mt-6 flex flex-wrap justify-center sm:justify-start ${TIERS[tier].grid}`}>
               {inTier.map((p) => (
-                <Face key={p.ledgerName} patron={p} />
+                <Face key={p.ledgerName} patron={p} tier={p.tier} />
               ))}
             </ul>
           </section>
         ))}
+
+      <h2 className="mt-16 text-3xl font-extrabold text-foreground">Donations</h2>
+      <p className="mt-2 max-w-2xl text-muted-foreground">
+        {DONORS.length} organisations gave {formatEuro(donated)}: a gift to the community, with nothing owed in return.
+      </p>
+      <ul className={`mt-6 flex flex-wrap items-start justify-center border-t border-border pt-6 sm:justify-start ${TIERS[10_000].grid}`}>
+        {DONORS.map((d) => (
+          <Face key={d.name} patron={d} tier={tierOf(d.amount) ?? 2_000} note={formatEuro(d.amount)} />
+        ))}
+      </ul>
 
       <section className="mt-16 rounded-2xl border border-primary bg-primary/5 p-6 sm:p-10">
         <h2 className="text-3xl font-extrabold text-foreground">Become a patron</h2>
@@ -114,7 +134,11 @@ export default async function PatronsPage() {
         </ul>
         <BecomePatron tiers={[...tiers].reverse().map((t) => t.tier)} />
         <p className="mt-4 text-sm text-muted-foreground">
-          By bank transfer; the next page has the details. Want to talk first?{" "}
+          By bank transfer; the next page has the details. Rather give than lend?{" "}
+          <Link href="/donate" className="text-primary underline underline-offset-2">
+            Make a donation
+          </Link>
+          . Want to talk first?{" "}
           <a href="mailto:hello@commonshub.brussels" className="text-primary underline underline-offset-2">
             hello@commonshub.brussels
           </a>
