@@ -22,7 +22,9 @@ export interface PatronProfile {
   name?: string
   /** A photo or a logo, under /public. */
   photo?: string
-  /** Their LinkedIn profile, or a company's site. */
+  /** The photo is a logo: shown whole, not cropped to a face. */
+  logo?: boolean
+  /** Their LinkedIn profile, or their own or their company's site. */
   url?: string
 }
 
@@ -31,7 +33,7 @@ export const PATRON_PROFILES: Record<string, PatronProfile> = {
   Xavier: { name: "Xavier Damman", photo: "/images/patrons/xavier.jpg", url: "https://www.linkedin.com/in/xavierdamman" },
   Baudouin: { name: "Baudouin Dubuisson", url: "https://www.linkedin.com/in/baudouin-dubuisson-1a5533135" },
   Jonas: { name: "Jonas Boury", photo: "/images/patrons/jonas.jpg", url: "https://www.linkedin.com/in/jonasboury" },
-  Friedger: { name: "Friedger Müffke", photo: "/images/patrons/friedger.jpg" },
+  Friedger: { name: "Friedger Müffke", photo: "/images/patrons/friedger.jpg", url: "https://friedger.de" },
   Daniel: { name: "Daniel Sum", photo: "/images/patrons/daniel.jpg", url: "https://www.linkedin.com/in/danielsum" },
   Thoralf: { name: "Thoralf Gutierrez", photo: "/images/patrons/thoralf.jpg", url: "https://www.linkedin.com/in/thoralfgutierrez" },
   "Timothée": { name: "Timothée Brès", photo: "/images/patrons/timothee.jpg", url: "https://www.linkedin.com/in/timothee-bres" },
@@ -39,6 +41,8 @@ export const PATRON_PROFILES: Record<string, PatronProfile> = {
   "Kévin": { name: "Kevin Sundar Raj", photo: "/images/patrons/kevin.jpg", url: "https://www.linkedin.com/in/kevin-sundar-raj-92261b33" },
   Vincent: { name: "Vincent Truyens", url: "https://www.linkedin.com/in/vincenttruyens" },
   Leen: { name: "Leen Schelfhout", photo: "/images/patrons/leen.jpg", url: "https://www.linkedin.com/in/leen-schelfhout" },
+  "Jan Willems": { url: "https://www.linkedin.com/in/jmwillems" },
+  BeImpact: { photo: "/images/patrons/beimpact.svg", logo: true, url: "https://beimpact.org/" },
   Bastien: { name: "Bastien Van Wylick", photo: "/images/patrons/bastien.jpg" },
 }
 
