@@ -1179,11 +1179,11 @@ const weekName = (week: number) =>
   week === 0 ? "This week" : week === 1 ? "Next week" : week === -1 ? "Last week" : week > 0 ? `In ${week} weeks` : `${-week} weeks ago`;
 
 /** Back and forth a week at a time. */
-function WeekNav({ week, days, path }: { week: number; days: TabletDay[]; path: string }) {
+function WeekNav({ week, days, path, onWeek }: { week: number; days: TabletDay[]; path: string; onWeek?: (week: number) => void }) {
   const router = useRouter();
   const first = noon(days[0].day);
   const last = noon(days[days.length - 1].day);
-  const go = (w: number) => router.push(w ? `${path}?week=${w}` : path);
+  const go = (w: number) => (onWeek ? onWeek(w) : router.push(w ? `${path}?week=${w}` : path));
   const button = (w: number, label: string, enabled: boolean) => (
     <button
       type="button"
@@ -1216,7 +1216,9 @@ function WeekNav({ week, days, path }: { week: number; days: TabletDay[]; path: 
  * - /tablet, the hub's tablet: full screen, clock, anyone signs anyone up,
  *   back to this week after three idle minutes, pairing with a steward's phone;
  * - /shifts (`me` given): the same calendar in the site, for a signed-in
- *   member who signs themselves up.
+ *   member who signs themselves up;
+ * - in a modal on the hub's tablet home (`embed` given): the calendar alone,
+ *   the weeks and the refresh after a change handled by whoever opened it.
  */
 export function TabletBoard({
   days,
@@ -1225,6 +1227,7 @@ export function TabletBoard({
   shiftsAvailable,
   rewardAmountPerHour,
   me,
+  embed,
 }: {
   days: TabletDay[];
   week: number;
@@ -1234,8 +1237,11 @@ export function TabletBoard({
   rewardAmountPerHour: number;
   /** On /shifts: the signed-in member. */
   me?: Member;
+  /** Inside a modal: no page of its own, so the weeks and the refresh are the opener's. */
+  embed?: { onWeek: (week: number) => void; onRefresh: () => void };
 }) {
-  const personal = !!me;
+  // In the site or in a modal: laid out in the flow, not full screen.
+  const personal = !!me || !!embed;
   const path = personal ? "/shifts" : "/tablet/shifts";
   const router = useRouter();
   const now = useNow(0, 15_000);
@@ -1300,10 +1306,10 @@ export function TabletBoard({
 
   const today = dayKey(now);
   // On the tablet, only a paired one signs people up (anyone standing there can pick any name); on /shifts, the signed-in member.
-  const canSignUp = shiftsAvailable && (personal || trusted);
+  const canSignUp = shiftsAvailable && (!!me || trusted);
   return (
     <div
-      className={personal ? "mx-auto flex max-w-3xl flex-col bg-background px-4 pb-16 pt-28 text-foreground" : "fixed inset-0 flex flex-col overflow-hidden bg-background text-foreground"}
+      className={embed ? "flex flex-col text-foreground" : personal ? "mx-auto flex max-w-3xl flex-col bg-background px-4 pb-16 pt-28 text-foreground" : "fixed inset-0 flex flex-col overflow-hidden bg-background text-foreground"}
       style={
         {
           // In the site, sized for a phone up to a tablet's width rather than filling the screen.
@@ -1368,6 +1374,7 @@ export function TabletBoard({
       )}
 
       <div className="shrink-0">
+        {!embed && (
         <h1
           className="font-bold leading-[1.02]"
           style={{ fontSize: u(10.5), letterSpacing: "-0.03em" }}
@@ -1376,9 +1383,10 @@ export function TabletBoard({
           <br />
           <span className="text-primary">Earn tokens</span>
         </h1>
+        )}
         <p
           className="text-muted-foreground"
-          style={{ fontSize: u(3), marginTop: u(2) }}
+          style={{ fontSize: u(3), marginTop: embed ? 0 : u(2) }}
         >
           The hub needs someone whenever it’s open: welcome people, show them
           around, make them feel at home. Tap a time to sign up, or tap
@@ -1386,7 +1394,7 @@ export function TabletBoard({
           most: they show in orange while nobody is on shift for them. {tokens(rewardAmountPerHour)} an
           hour.
         </p>
-        {!personal && !trusted && (
+        {!me && !trusted && (
           <p
             className="rounded-[2vw] border border-primary bg-primary/5"
             style={{ fontSize: u(2.8), marginTop: u(2), padding: u(2) }}
@@ -1398,18 +1406,18 @@ export function TabletBoard({
             .
           </p>
         )}
-        {(personal || trusted) && !shiftsAvailable && (
+        {(!!me || trusted) && !shiftsAvailable && (
           <p
             className="rounded-[2vw] bg-muted"
             style={{ fontSize: u(2.8), marginTop: u(2), padding: u(2) }}
           >
-            Sign-ups {personal ? "here" : "on the tablet"} are not available right now. Use /shifts on
+            Sign-ups {me ? "here" : "on the tablet"} are not available right now. Use /shifts on
             our Discord.
           </p>
         )}
       </div>
 
-      <WeekNav week={week} days={days} path={path} />
+      <WeekNav week={week} days={days} path={path} onWeek={embed?.onWeek} />
       <Ruler />
       <ul
         ref={list}
@@ -1448,7 +1456,7 @@ export function TabletBoard({
           day={detail.day.day}
           rewardPerHour={rewardAmountPerHour}
           onClose={close}
-          onDone={() => router.refresh()}
+          onDone={() => (embed ? embed.onRefresh() : router.refresh())}
         />
       )}
       {detail?.kind === "event" && (
@@ -1469,7 +1477,7 @@ export function TabletBoard({
           rewardPerHour={rewardAmountPerHour}
           me={me}
           onClose={close}
-          onDone={() => router.refresh()}
+          onDone={() => (embed ? embed.onRefresh() : router.refresh())}
         />
       )}
     </div>
