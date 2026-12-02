@@ -66,19 +66,17 @@ function Face({ patron }: { patron: Patron }) {
 
 /** /patrons: who put in the money that opened the hub in 2024 (from the debt ledger), and how to join them. */
 export default async function PatronsPage() {
-  const { patrons, tiers, total } = patronsFromLedger(await loadDebtLedger())
+  const { tiers } = patronsFromLedger(await loadDebtLedger())
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-20 pt-28">
       <p className="text-sm font-semibold uppercase tracking-wider text-primary">Thank you</p>
       <h1 className="mt-1 text-4xl font-extrabold text-foreground sm:text-5xl">Our patrons</h1>
       <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-        In 2024, {patrons.length} people and companies lent <strong className="text-foreground">{formatEuro(total)}</strong> to open the Commons Hub Brussels. No bank, no investor fund: a
-        community that decided this place should exist. Each of them gave the community an <strong className="text-foreground">interest-free loan</strong>, recorded in the open in our{" "}
-        <Link href="/debt" className="text-primary underline underline-offset-2">
-          debt ledger
-        </Link>
-        .
+        This place is possible thanks to patrons that have put their money at the disposal of the community as <strong className="text-foreground">interest-free loans</strong>.
+      </p>
+      <p className="mt-3 max-w-2xl text-lg text-muted-foreground">
+        If you have some money that you don&apos;t immediately need, please consider lending it for the community to help us continue this project.
       </p>
 
       {tiers
