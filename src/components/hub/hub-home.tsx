@@ -292,12 +292,15 @@ function Restored({ onStartOver }: { onStartOver: () => void }) {
   )
 }
 
-/** `onDismiss`: a tap beside the modal, when that is not the same as closing it with the ×. */
-function Modal({ title, eyebrow, onClose, onDismiss, children, wide }: { title: string; eyebrow?: string; onClose: () => void; onDismiss?: () => void; children: React.ReactNode; wide?: boolean }) {
+/**
+ * `onDismiss`: a tap beside the modal, when that is not the same as closing it with the ×.
+ * `tall`: always the full height, for a list that filters or loads: nothing jumps as its content changes.
+ */
+function Modal({ title, eyebrow, onClose, onDismiss, children, wide, tall }: { title: string; eyebrow?: string; onClose: () => void; onDismiss?: () => void; children: React.ReactNode; wide?: boolean; tall?: boolean }) {
   useScrollLock()
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-[#2B1E1C]/70 sm:items-center sm:p-6" onClick={onDismiss ?? onClose}>
-      <section role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`flex max-h-[92dvh] w-full flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-6 text-[#2B1E1C] sm:rounded-3xl sm:p-8 ${wide ? "max-w-3xl" : "max-w-2xl"}`}>
+      <section role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`flex max-h-[92dvh] w-full flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-6 text-[#2B1E1C] sm:rounded-3xl sm:p-8 ${wide ? "max-w-3xl" : "max-w-2xl"} ${tall ? "h-[92dvh]" : ""}`}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             {eyebrow && <p className="text-sm font-semibold uppercase tracking-wider text-[#B83300]">{eyebrow}</p>}
@@ -411,10 +414,15 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
 
   // The upcoming events, fetched ahead (and every few minutes) so their list opens at once.
   useEffect(() => {
-    fetchUpcoming(data.trusted)
-    const id = setInterval(() => fetchUpcoming(data.trusted), 5 * 60_000)
+    // On the tablet, the shifts calendar too: this week and the next.
+    const ahead = () => {
+      fetchUpcoming(data.trusted)
+      if (mode === "tablet") [0, 1].forEach((w) => fetchWeek(w))
+    }
+    ahead()
+    const id = setInterval(ahead, 5 * 60_000)
     return () => clearInterval(id)
-  }, [data.trusted])
+  }, [data.trusted, mode])
 
   const myVisit = me ? data.visitors.find((v) => samePerson(toPerson(v), me)) : undefined
   const meAsPerson = me ? toPerson(me) : undefined
@@ -1473,7 +1481,7 @@ function Upcoming({ data, mode, onClose, onSteward, onEvent }: { data: HubToday;
   const open = up?.days.flatMap((d) => d.events).filter((e) => e.needsSteward && e.endMs > Date.now()).length ?? 0
   const days = (up?.days ?? []).map((d) => ({ ...d, events: d.events.filter((e) => e.endMs > Date.now() && (!onlyOpen || e.needsSteward)) })).filter((d) => d.events.length)
   return (
-    <Modal title="All upcoming events" eyebrow="The next two weeks" onClose={onClose} wide>
+    <Modal title="All upcoming events" eyebrow="The next two weeks" onClose={onClose} wide tall>
       <div role="group" aria-label="Filter" className="flex gap-1 self-start rounded-full bg-[#EFE2D8] p-1">
         <button type="button" onClick={() => setOnlyOpen(false)} className={`h-11 rounded-full px-4 font-semibold ${onlyOpen ? "" : "bg-white"}`}>
           All
@@ -1530,20 +1538,26 @@ function Upcoming({ data, mode, onClose, onSteward, onEvent }: { data: HubToday;
 /** The week's shifts calendar (what /tablet/shifts shows), over the tablet's home so that closing it is the way back. */
 function ShiftsCalendar({ onClose, refresh }: { onClose: () => void; refresh: () => void }) {
   const [week, setWeek] = useState(0)
-  const [board, setBoard] = useState<TabletData | null>(null)
+  // The copy kept from the last fetch shows at once; a fresh one replaces it as soon as it arrives.
+  const [board, setBoard] = useState<TabletData | null>(() => keptWeek(0))
   const [failed, setFailed] = useState(false)
   const asked = useRef(0)
   const load = useCallback((w: number) => {
     const n = ++asked.current
     setFailed(false)
-    fetch(`/api/tablet/week?week=${w}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d: TabletData) => n === asked.current && setBoard(d))
-      .catch(() => n === asked.current && setFailed(true))
+    const kept = keptWeek(w)
+    if (kept) setBoard(kept)
+    fetchWeek(w).then((fresh) => {
+      if (n !== asked.current) return
+      if (fresh) setBoard(fresh)
+      else if (!kept) setFailed(true)
+    })
+    // The weeks beside it, so that Previous and Next are there at once too.
+    for (const near of [w - 1, w + 1]) if (!keptWeek(near)) fetchWeek(near)
   }, [])
   useEffect(() => load(week), [load, week])
   return (
-    <Modal wide eyebrow="Earn tokens" title="Sign up for a shift" onClose={onClose}>
+    <Modal wide tall eyebrow="Earn tokens" title="Sign up for a shift" onClose={onClose}>
       {board ? (
         <div className={board.week === week ? "" : "opacity-50"}>
           <TabletBoard
@@ -1568,6 +1582,43 @@ function ShiftsCalendar({ onClose, refresh }: { onClose: () => void; refresh: ()
       )}
     </Modal>
   )
+}
+
+// The weeks of the shifts calendar, kept like the upcoming events (in memory, and in the browser across
+// reloads). A copy older than an hour is not shown: by then "this week" may be another one.
+const WEEKS = "chb-hub-shift-weeks"
+const WEEK_KEPT_MS = 3_600_000
+let weeksKept: Record<string, { at: number; board: TabletData }> | null = null
+function keptWeek(week: number): TabletData | null {
+  if (!weeksKept) {
+    try {
+      weeksKept = JSON.parse(localStorage.getItem(WEEKS) ?? "null")
+    } catch {
+      /* private mode: no copy */
+    }
+  }
+  const kept = weeksKept?.[week]
+  return kept && Date.now() - kept.at < WEEK_KEPT_MS && Array.isArray(kept.board?.days) ? kept.board : null
+}
+async function fetchWeek(week: number): Promise<TabletData | null> {
+  try {
+    const r = await fetch(`/api/tablet/week?week=${week}`, { cache: "no-store" })
+    if (!r.ok) return null
+    const board = (await r.json()) as TabletData
+    if (!Array.isArray(board.days) || board.week !== week) return null
+    const now = Date.now()
+    // Only what is still fresh is kept, and nothing from before the tablet was paired or unpaired.
+    const rest = Object.entries(weeksKept ?? {}).filter(([, k]) => now - k.at < WEEK_KEPT_MS && k.board.trusted === board.trusted)
+    weeksKept = { ...Object.fromEntries(rest), [week]: { at: now, board } }
+    try {
+      localStorage.setItem(WEEKS, JSON.stringify(weeksKept))
+    } catch {
+      /* private mode */
+    }
+    return board
+  } catch {
+    return null
+  }
 }
 
 /** Sign up for the shift that covers an event (as /tablet/shifts does): a Discord member, from today's people first. */
