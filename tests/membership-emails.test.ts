@@ -34,11 +34,13 @@ describe("payment reminder", () => {
     expect(e.text).toContain(paymentReminderMessage(a, [{ name: "Leen" }]))
     expect(e.text).toContain("Hi Ana,")
   })
-  it("uses a steward's message, a paragraph per blank line, escaped", () => {
+  it("is only a steward's message, a paragraph per blank line, escaped, then the button", () => {
     const e = buildPaymentReminderEmail(a, [], "First <b>para</b>.\n\nSecond para.")
     expect(e.html).toContain("First &lt;b&gt;para&lt;/b&gt;.</p>")
     expect(e.html).toContain(">Second para.</p>")
     expect(e.text).not.toContain("couldn't find your membership payment.")
+    expect(e.text).not.toContain("Hi Ana")
+    expect(e.html.indexOf("Second para.")).toBeLessThan(e.html.indexOf(">Pay my membership</a>"))
   })
 })
 
@@ -53,7 +55,7 @@ describe("members overview in the reminder", () => {
     expect(overview.groups.map(groupLine)).toEqual(["2 people pay €10 a month", "1 person pays €15 a month", "1 person pays €100 a year", "1 organisation pays €200 a year"])
   })
 
-  it("shows them above the button, which says Pay my membership", () => {
+  it("puts them in the message, above the button, which says Pay my membership", () => {
     const e = buildPaymentReminderEmail({ ...base, status: "approved", monthly: 15 }, [], undefined, overview)
     expect(e.text).toContain("Join the 5 members who already support the community:")
     expect(e.text).toContain("2 people pay €10 a month")
