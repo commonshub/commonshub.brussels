@@ -47,7 +47,7 @@ export async function register() {
     }, 60 * 60_000)
 }
 
-/** Off until Xavier has approved the email (the logo in dark mode, 4 December 2026). */
-const PAYMENT_REMINDERS = false
+/** On since 4 December 2026: Xavier checked who'd get it and approved the email. */
+const PAYMENT_REMINDERS = true
 /** Off until the list of who'd get it has been checked. */
 const VOUCH_REMINDERS = false
