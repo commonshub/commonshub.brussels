@@ -224,8 +224,11 @@ async function sendEmail(to: string, name: string, email: { subject: string; htm
 
 export const sendReceived = (a: Application) => sendEmail(a.email, a.name, buildReceivedEmail(a))
 export const sendAccepted = (a: Application, vouchers: Array<{ name: string }>) => sendEmail(a.email, a.name, buildAcceptedEmail(a, vouchers, paymentUrlFor(a)))
-export const sendPaymentReminder = (a: Application, vouchers: Array<{ name: string }>, opts: { message?: string; to?: { email: string; name: string } } = {}) => {
-  const email = buildPaymentReminderEmail(a, vouchers, opts.message)
+export const sendPaymentReminder = async (a: Application, vouchers: Array<{ name: string }>, opts: { message?: string; to?: { email: string; name: string } } = {}) => {
+  const { readMembers } = await import("./member-plan")
+  const { memberOverview } = await import("./member-overview")
+  const members = readMembers()
+  const email = buildPaymentReminderEmail(a, vouchers, opts.message, members ? memberOverview(members) : null)
   // A test goes to the steward only, marked as such, without hello@ in cc.
   return opts.to ? sendEmail(opts.to.email, opts.to.name, { ...email, subject: `[Test] ${email.subject}` }, false) : sendEmail(a.email, a.name, email)
 }
