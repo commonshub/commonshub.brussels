@@ -35,6 +35,7 @@ export function PendingApplications({
   const router = useRouter()
   const [busy, setBusy] = useState<string | null>(null)
   const [messages, setMessages] = useState<Record<string, string>>({})
+  const [filter, setFilter] = useState<Filter>("all")
 
   const vouch = async (a: Row) => {
     setBusy(a.id)
@@ -74,14 +75,32 @@ export function PendingApplications({
   }
 
   if (applications.length === 0) return <p className="text-muted-foreground">No pending applications right now.</p>
+  const count = (f: Filter) => (f === "all" ? applications.length : applications.filter((a) => a.status === f).length)
+  const shown = filter === "all" ? applications : applications.filter((a) => a.status === filter)
   return (
+    <>
+      <div role="group" aria-label="Filter by status" className="mb-4 grid grid-cols-4 gap-1 rounded-lg bg-muted p-1">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={filter === f.key}
+            onClick={() => setFilter(f.key)}
+            className={`flex min-w-0 flex-col items-center rounded-md px-1 py-2 transition ${filter === f.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            <span className="text-xl font-bold tabular-nums leading-tight">{count(f.key)}</span>
+            <span className="truncate text-xs">{f.label}</span>
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 && <p className="text-muted-foreground">{FILTERS.find((f) => f.key === filter)!.empty}</p>}
     <ul className="flex flex-col gap-4">
       {!canVouch && (
         <li className="rounded-lg border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
           Only members who hold tokens can vouch. You earn tokens by contributing, for example by taking a <a href="/shifts" className="text-primary underline">shift</a>.
         </li>
       )}
-      {applications.map((a) => {
+      {shown.map((a) => {
         const mine = a.vouchedBy.some((v) => v.discordId === me)
         return (
           <li key={a.id} className="rounded-lg border border-border bg-card p-5">
@@ -136,6 +155,7 @@ export function PendingApplications({
         )
       })}
     </ul>
+    </>
   )
 }
 
@@ -149,3 +169,11 @@ function StatusBadge({ status }: { status: Row["status"] }) {
   const s = STATUS[status]
   return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${s.className}`}>{s.label}</span>
 }
+
+type Filter = "all" | Row["status"]
+const FILTERS: Array<{ key: Filter; label: string; empty: string }> = [
+  { key: "all", label: "All", empty: "No applications right now." },
+  { key: "pending", label: "To vouch", empty: "Nobody is waiting for vouches." },
+  { key: "approved", label: "To pay", empty: "Nobody is waiting to pay." },
+  { key: "member", label: "Members", empty: "No new members in the last 30 days." },
+]

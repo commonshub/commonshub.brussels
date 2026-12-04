@@ -42,7 +42,8 @@ export default async function PendingApplicationsPage() {
   await Promise.race([syncReactionVouches().catch((error) => console.error("[membership] reaction sync failed:", error)), new Promise((r) => setTimeout(r, 4000))])
   const all = await listApplications()
   const recentMs = Date.now() - 30 * 86_400_000
-  const shown = all.filter((a) => a.status === "pending" || Date.parse(a.approvedAt ?? a.submittedAt) > recentMs)
+  // Everyone still waiting (for vouches or to pay), and the members of the last 30 days.
+  const shown = all.filter((a) => a.status !== "member" || Date.parse(a.paidAt ?? a.approvedAt ?? a.submittedAt) > recentMs)
   const vouchers = await loadVouchers(shown.filter((a) => a.status === "pending").map((a) => a.id))
   const site = siteIdentity()!
   return shell(
