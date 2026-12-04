@@ -15,7 +15,7 @@ const a: Application = {
 describe("payment reminder", () => {
   it("says we couldn't find the payment, links to pay, and how to tell us it's a mistake", () => {
     const e = buildPaymentReminderEmail(a, [{ name: "Leen" }, { name: "Miriam" }, { name: "Xavier" }])
-    expect(e.subject).toBe("Your Commons Hub membership: we couldn't find your payment")
+    expect(e.subject).toBe("Your Commons Hub membership: one last step")
     expect(e.text).toContain("Your membership application was accepted on 5 November (Leen, Miriam and Xavier vouched for you), but we couldn't find your membership payment.")
     expect(e.text).toContain("Pay my membership")
     expect(e.text).toContain("If you already paid, or with another email address")
