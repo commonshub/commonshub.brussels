@@ -6,6 +6,8 @@
  * consistent message whichever way they signed up.
  */
 
+import { emailHeader } from "./email-header"
+
 /** The address to share for the handbook (it redirects to wherever the handbook lives, see lib/handbook.ts). */
 export const HANDBOOK_URL = "https://commonshub.brussels/handbook";
 
@@ -13,7 +15,6 @@ export const HUB = {
   name: "Commons Hub Brussels",
   address: "Rue de la Madeleine 51, 1000 Brussels",
   website: "https://commonshub.brussels",
-  logoUrl: "https://commonshub.brussels/brandkit/commonshub-logo-sticker.png",
   from: "Commons Hub Brussels <hello@commonshub.brussels>",
   replyTo: "hello@commonshub.brussels",
 };
@@ -134,7 +135,7 @@ export function buildShiftEmail(d: ShiftConfirmation): {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
 <tr><td style="padding:16px 16px 8px" align="left">
-  <a href="${HUB.website}"><img src="${HUB.logoUrl}" alt="${HUB.name}" width="120" style="display:block;width:120px;height:auto;border:0"></a>
+  ${emailHeader(HUB.website)}
 </td></tr>
 <tr><td style="padding:8px 16px 24px">
   <h1 style="font-size:22px;line-height:1.3;margin:12px 0 8px">Hi ${esc(d.memberName)}, you're on shift</h1>

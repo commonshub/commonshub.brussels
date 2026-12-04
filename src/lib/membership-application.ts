@@ -15,6 +15,7 @@
  * community relays) is lib/membership-applications-store.ts.
  */
 
+import { emailHeader } from "./email-header"
 import type { MemberOverview } from "./member-overview"
 import { buildComment, type Community, type MemberLink, type SignedLike, type Template } from "./nostr-conventions"
 
@@ -265,7 +266,6 @@ export function vouchersOf(events: SignedLike[], id: string, links: MemberLink[]
 // ── emails ──────────────────────────────────────────────────────────────────
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-const LOGO = `${SITE}/brandkit/commonshub-logo-sticker.png`
 const ADDRESS = "Rue de la Madeleine 51, 1000 Brussels"
 const firstName = (a: Pick<Application, "name" | "type">) => (a.type === "individual" ? a.name.split(" ")[0] : a.name)
 
@@ -289,7 +289,7 @@ function render(subject: string, blocks: Block[]): { subject: string; html: stri
 <body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-<tr><td style="padding:16px 16px 8px"><a href="${SITE}"><img src="${LOGO}" alt="Commons Hub Brussels" width="120" style="display:block;width:120px;height:auto;border:0"></a></td></tr>
+<tr><td style="padding:16px 16px 8px">${emailHeader(SITE)}</td></tr>
 <tr><td style="padding:8px 16px 24px">
 ${blocks
   .map((b) =>
