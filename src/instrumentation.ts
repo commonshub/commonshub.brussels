@@ -17,14 +17,14 @@ export async function register() {
       .catch((error) => console.error("[hub] recurring todos failed:", error))
   setTimeout(recurring, 60_000)
   setInterval(recurring, 15 * 60_000)
-  // Bank transfers with "Membership <application id>" in their message: onboard the applicant (checked every 10 minutes).
+  // Bank transfers with "Membership <application id>" in their message: onboard the applicant (checked hourly).
   const onboardTransfers = () =>
     import("./lib/membership-applications-store")
       .then(({ onboardTransfers }) => onboardTransfers())
       .then((done) => done.length && console.log("[membership] onboarded after a bank transfer:", done.join(", ")))
       .catch((error) => console.error("[membership] matching bank transfers failed:", error))
   setTimeout(onboardTransfers, 90_000)
-  setInterval(onboardTransfers, 10 * 60_000)
+  setInterval(onboardTransfers, 60 * 60_000)
   if (!process.env.DISCORD_BOT_TOKEN) return
   const { remindUnpaid, remindVouches, syncReactionVouches } = await import("./lib/membership-applications-store")
   let running = false
