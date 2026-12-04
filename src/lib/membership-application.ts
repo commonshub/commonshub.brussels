@@ -56,6 +56,39 @@ export const HELLO = "hello@commonshub.brussels"
 export type MemberType = "individual" | "community" | "organisation"
 export type ApplicationStatus = "pending" | "approved" | "member"
 
+export type EmailKind = "received" | "accepted" | "payment-reminder" | "vouch-reminder" | "welcome"
+/** An email sent to an applicant: which one, when, and the steward who sent it by hand. */
+export type SentEmail = { kind: EmailKind; at: string; by?: string }
+
+export const EMAIL_LABELS: Record<EmailKind, string> = {
+  received: "Application received",
+  accepted: "Accepted, with the payment link",
+  "payment-reminder": "Reminder to pay",
+  "vouch-reminder": "Invitation to come and meet us",
+  welcome: "Welcome email",
+}
+
+/** The application with one more email in its log. */
+export const withEmail = <T extends Pick<Application, "emails">>(a: T, kind: EmailKind, by?: string, at = new Date().toISOString()): T => ({ ...a, emails: [...(a.emails ?? []), { kind, at, ...(by ? { by } : {}) }] })
+
+/**
+ * Every email an applicant got, oldest first: the ones logged, and, for the kinds not logged
+ * (sent before the log existed), what the application's dates tell: the confirmation when they
+ * applied with the form, the acceptance (not when they'd already paid), the reminders, the welcome.
+ */
+export function emailTimeline(a: Pick<Application, "emails" | "source" | "status" | "submittedAt" | "approvedAt" | "paidAt" | "remindedAt" | "vouchRemindedAt">): SentEmail[] {
+  const logged = a.emails ?? []
+  const has = new Set(logged.map((e) => e.kind))
+  const derived: SentEmail[] = []
+  const add = (kind: EmailKind, at: string | undefined) => at && !has.has(kind) && derived.push({ kind, at })
+  if (a.source !== "payment") add("received", a.submittedAt)
+  if (a.source !== "payment" && a.status !== "pending" && a.approvedAt && !(a.paidAt && Date.parse(a.paidAt) <= Date.parse(a.approvedAt))) add("accepted", a.approvedAt)
+  add("vouch-reminder", a.vouchRemindedAt)
+  add("payment-reminder", a.remindedAt)
+  if (a.status === "member") add("welcome", a.paidAt)
+  return [...logged, ...derived].sort((x, y) => Date.parse(x.at) - Date.parse(y.at))
+}
+
 export interface Application {
   id: string
   submittedAt: string
@@ -90,6 +123,8 @@ export interface Application {
   paidVia?: "card" | "bank transfer" | "marked"
   /** The Monerium order of the bank transfer that paid it. */
   paidOrderId?: string
+  /** The emails we sent them (from December 2026; older ones are known from the dates above, see emailTimeline). */
+  emails?: SentEmail[]
   /** When we sent the reminder to pay (once, a week after they were accepted). */
   remindedAt?: string
   /** When we invited them to come and meet members (once, two weeks after applying, still short of vouches). */
@@ -351,13 +386,26 @@ export const PAYMENT_REMINDER_DAYS = 7
  * A week after being accepted without paying: one short reminder. We couldn't find their payment;
  * the link to pay; if it's a mistake, reply and we fix it.
  */
-export function buildPaymentReminderEmail(a: Application, vouchers: Array<{ name: string }>): { subject: string; html: string; text: string } {
+/** The reminder's message, before the payment button: what a steward can rewrite on /members/pending. */
+export function paymentReminderMessage(a: Pick<Application, "approvedAt">, vouchers: Array<{ name: string }>): string {
   const names = vouchers.map((v) => v.name)
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]
   const accepted = a.approvedAt ? new Date(a.approvedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/Brussels" }) : null
+  return `Your membership application was accepted${accepted ? ` on ${accepted}` : ""}${list ? ` (${list} vouched for you)` : ""}, but we couldn't find your membership payment.`
+}
+
+/** A message written on /members/pending: at most this many characters. */
+export const REMINDER_MESSAGE_MAX = 4000
+
+/**
+ * The reminder to pay: a greeting, the message (ours, or one a steward wrote: each blank line
+ * starts a paragraph), the button to pay, and how to tell us it's a mistake.
+ */
+export function buildPaymentReminderEmail(a: Application, vouchers: Array<{ name: string }>, message?: string): { subject: string; html: string; text: string } {
+  const body = (message?.trim() || paymentReminderMessage(a, vouchers)).slice(0, REMINDER_MESSAGE_MAX)
   return render("Your Commons Hub membership: we couldn't find your payment", [
     { p: `Hi ${firstName(a)},` },
-    { p: `Your membership application was accepted${accepted ? ` on ${accepted}` : ""}${list ? ` (${list} vouched for you)` : ""}, but we couldn't find your membership payment.` },
+    ...body.split(/\n\s*\n/).map((p) => ({ p: p.trim() })).filter((b) => b.p),
     { button: a.type === "individual" ? `Pay ${priceOf(a).replace(/ \(.*\)$/, "")}` : "Pay my membership", href: paymentUrlFor(a) },
     { p: "If this is a mistake (you already paid, or with another email address), just reply to this email and we'll fix it." },
     { p: "The Commons Hub Brussels community" },

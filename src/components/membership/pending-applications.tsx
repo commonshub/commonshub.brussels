@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 
 import { useNostr } from "@/components/nostr-provider"
 import { Button } from "@/components/ui/button"
-import { buildVouch, knownNames, type PublicApplication } from "@/lib/membership-application"
+import { EMAIL_LABELS, REMINDER_MESSAGE_MAX, buildVouch, emailTimeline, knownNames, paymentReminderMessage, type PublicApplication } from "@/lib/membership-application"
 
 type Row = PublicApplication & { vouchedBy: Array<{ discordId: string; name: string }> }
 
@@ -36,6 +36,8 @@ export function PendingApplications({
   const [busy, setBusy] = useState<string | null>(null)
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [filter, setFilter] = useState<Filter>("all")
+  const [composing, setComposing] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
 
   const vouch = async (a: Row) => {
     setBusy(a.id)
@@ -69,6 +71,27 @@ export function PendingApplications({
       router.refresh()
     } catch (error) {
       setMessages((m) => ({ ...m, [a.id]: error instanceof Error ? error.message : "Could not mark it as paid" }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const remind = async (a: Row, test: boolean) => {
+    const message = drafts[a.id] ?? paymentReminderMessage(a, a.vouchedBy)
+    if (!test && !window.confirm(`Send this reminder to ${a.name} now?`)) return
+    setBusy(a.id)
+    setMessages((m) => ({ ...m, [a.id]: "" }))
+    try {
+      const res = await fetch("/api/membership/remind", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: a.id, message, test }) })
+      const data = (await res.json()) as { error?: string }
+      if (!res.ok) throw new Error(data.error || "Could not send the reminder")
+      setMessages((m) => ({ ...m, [a.id]: test ? "Test sent to your email address (from your Discord login)." : `Reminder sent to ${a.name}.` }))
+      if (!test) {
+        setComposing(null)
+        router.refresh()
+      }
+    } catch (error) {
+      setMessages((m) => ({ ...m, [a.id]: error instanceof Error ? error.message : "Could not send the reminder" }))
     } finally {
       setBusy(null)
     }
@@ -137,9 +160,14 @@ export function PendingApplications({
                 </span>
               </span>
               {a.status === "approved" && canMarkPaid && (
-                <Button size="sm" variant="outline" disabled={busy === a.id} onClick={() => markPaid(a)}>
-                  {busy === a.id ? "Sending…" : "Mark as paid"}
-                </Button>
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={busy === a.id} onClick={() => setComposing(composing === a.id ? null : a.id)}>
+                    Send a reminder
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy === a.id} onClick={() => markPaid(a)}>
+                    {busy === a.id && composing !== a.id ? "Sending…" : "Mark as paid"}
+                  </Button>
+                </span>
               )}
               {a.status === "pending" &&
                 (mine ? (
@@ -150,6 +178,33 @@ export function PendingApplications({
                   </Button>
                 ))}
             </div>
+            {composing === a.id && (
+              <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
+                <label htmlFor={`reminder-${a.id}`} className="text-sm font-medium text-foreground">
+                  Reminder to {a.name}
+                </label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  The email says “Hi {a.type === "individual" ? a.name.split(" ")[0] : a.name},”, then your message (a blank line starts a new paragraph), then the button to pay. hello@ is in cc.
+                </p>
+                <textarea
+                  id={`reminder-${a.id}`}
+                  rows={6}
+                  maxLength={REMINDER_MESSAGE_MAX}
+                  value={drafts[a.id] ?? paymentReminderMessage(a, a.vouchedBy)}
+                  onChange={(e) => setDrafts((d) => ({ ...d, [a.id]: e.target.value }))}
+                  className="mt-2 w-full rounded-md border border-border bg-background p-2 text-base text-foreground"
+                />
+                <div className="mt-2 flex flex-wrap justify-end gap-2">
+                  <Button size="sm" variant="ghost" disabled={busy === a.id} onClick={() => remind(a, true)}>
+                    Send me a test
+                  </Button>
+                  <Button size="sm" disabled={busy === a.id || !(drafts[a.id] ?? "x").trim()} onClick={() => remind(a, false)}>
+                    {busy === a.id ? "Sending…" : `Send to ${a.name.split(" ")[0]}`}
+                  </Button>
+                </div>
+              </div>
+            )}
+            <EmailTimeline application={a} />
             {messages[a.id] && <p className="mt-2 text-sm text-muted-foreground">{messages[a.id]}</p>}
           </li>
         )
@@ -177,3 +232,26 @@ const FILTERS: Array<{ key: Filter; label: string; empty: string }> = [
   { key: "approved", label: "To pay", empty: "Nobody is waiting to pay." },
   { key: "member", label: "Members", empty: "No new members in the last 30 days." },
 ]
+
+const day = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })
+
+/** The emails they got, oldest first. */
+function EmailTimeline({ application }: { application: Row }) {
+  const emails = emailTimeline(application)
+  if (emails.length === 0) return null
+  return (
+    <details className="mt-3 text-sm">
+      <summary className="cursor-pointer text-muted-foreground">
+        {emails.length} {emails.length === 1 ? "email" : "emails"} sent · last {when(emails.at(-1)!.at)}
+      </summary>
+      <ol className="mt-2 border-l border-border pl-4">
+        {emails.map((e, i) => (
+          <li key={i} className="mb-1">
+            <span className="tabular-nums text-muted-foreground">{day(e.at)}</span> · <span className="text-foreground">{EMAIL_LABELS[e.kind]}</span>
+            {e.by && <span className="text-muted-foreground"> (by {e.by})</span>}
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
