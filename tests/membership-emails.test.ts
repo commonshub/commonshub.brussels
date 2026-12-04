@@ -57,8 +57,8 @@ describe("members overview in the reminder", () => {
 
   it("puts them in the message, above the button, which says Pay my membership", () => {
     const e = buildPaymentReminderEmail({ ...base, status: "approved", monthly: 15 }, [], undefined, overview)
-    expect(e.text).toContain("Join the 5 members who already support the community:")
-    expect(e.text).toContain("2 people pay €10 a month")
+    expect(e.text).toContain("Join the 4 individual members and 1 organisation who are already part of the community.")
+    expect(e.text).not.toContain("€10 a month")
     expect(e.html).toContain(">Pay my membership</a>")
   })
 })

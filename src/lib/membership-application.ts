@@ -15,7 +15,7 @@
  * community relays) is lib/membership-applications-store.ts.
  */
 
-import { groupLine, type MemberOverview } from "./member-overview"
+import type { MemberOverview } from "./member-overview"
 import { buildComment, type Community, type MemberLink, type SignedLike, type Template } from "./nostr-conventions"
 
 export const VOUCHES_NEEDED = 3
@@ -399,11 +399,21 @@ export function paymentReminderMessage(a: Pick<Application, "approvedAt" | "name
   return [
     `Hi ${firstName(a)},`,
     `Your membership application was accepted${accepted ? ` on ${accepted}` : ""}${list ? ` (${list} vouched for you)` : ""}, but we couldn't find your membership payment.`,
-    ...(members && members.total > 0
-      ? [[`Join the ${members.total} ${members.total === 1 ? "member who already supports" : "members who already support"} the community:`, ...members.groups.map((g) => `- ${groupLine(g)}`)].join("\n")]
-      : []),
+    ...(members && members.total > 0 ? [joinLine(members)] : []),
     "If you already paid, or with another email address, just reply to this email and we'll fix it.",
   ].join("\n\n")
+}
+
+/** "Join the 54 individual members and 9 organisations who are already part of the community." */
+export function joinLine(members: MemberOverview): string {
+  const count = (organisation: boolean) => members.groups.filter((g) => g.organisation === organisation).reduce((n, g) => n + g.count, 0)
+  const people = count(false)
+  const orgs = count(true)
+  const parts = [
+    people ? `${people} individual ${people === 1 ? "member" : "members"}` : "",
+    orgs ? `${orgs} ${orgs === 1 ? "organisation" : "organisations"}` : "",
+  ].filter(Boolean)
+  return `Join the ${parts.join(" and ")} who ${people + orgs === 1 ? "is" : "are"} already part of the community.`
 }
 
 /** A message written on /members/pending: at most this many characters. */
@@ -412,7 +422,7 @@ export const REMINDER_MESSAGE_MAX = 4000
 /** The reminder to pay: the message (ours, or a steward's: each blank line starts a paragraph), then the button to pay. */
 export function buildPaymentReminderEmail(a: Application, vouchers: Array<{ name: string }>, message?: string, members?: MemberOverview | null): { subject: string; html: string; text: string } {
   const body = (message?.trim() || paymentReminderMessage(a, vouchers, members)).slice(0, REMINDER_MESSAGE_MAX)
-  return render("Your Commons Hub membership: we couldn't find your payment", [
+  return render("Your Commons Hub membership: one last step", [
     ...body.split(/\n\s*\n/).map((p) => ({ p: p.trim() })).filter((b) => b.p),
     { button: "Pay my membership", href: paymentUrlFor(a) },
   ])

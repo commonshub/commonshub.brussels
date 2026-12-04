@@ -47,7 +47,7 @@ export async function register() {
     }, 60 * 60_000)
 }
 
-/** Off until the list of who'd get it has been checked. */
-const PAYMENT_REMINDERS = false
+/** On since 4 December 2026: Xavier checked who'd get it. */
+const PAYMENT_REMINDERS = true
 /** Off until the list of who'd get it has been checked. */
 const VOUCH_REMINDERS = false
