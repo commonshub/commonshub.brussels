@@ -6,7 +6,7 @@
  * consistent message whichever way they signed up.
  */
 
-import { emailHeader } from "./email-header"
+import { emailFooter } from "./email-footer"
 
 /** The address to share for the handbook (it redirects to wherever the handbook lives, see lib/handbook.ts). */
 export const HANDBOOK_URL = "https://commonshub.brussels/handbook";
@@ -134,10 +134,7 @@ export function buildShiftEmail(d: ShiftConfirmation): {
 <body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-<tr><td style="padding:16px 16px 8px" align="left">
-  ${emailHeader(HUB.website)}
-</td></tr>
-<tr><td style="padding:8px 16px 24px">
+<tr><td style="padding:16px 16px 24px">
   <h1 style="font-size:22px;line-height:1.3;margin:12px 0 8px">Hi ${esc(d.memberName)}, you're on shift</h1>
   <p style="margin:0 0 16px">${esc(intro)}</p>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF4F2;border-radius:10px">
@@ -170,9 +167,7 @@ ${
   <p style="margin:0 0 8px">${esc(cantMake)}</p>
   ${d.cancelUrl ? `<p style="margin:12px 0 0">${button(d.cancelUrl, "Cancel this shift", "#5d625e", "#c9c2bf")}</p>` : ""}
 </td></tr>
-<tr><td style="padding:16px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">
-  ${HUB.name} · ${esc(HUB.address)} · <a href="${HUB.website}" style="color:#5d625e">commonshub.brussels</a>
-</td></tr>
+<tr><td style="padding:16px;border-top:1px solid #eaded9">${emailFooter(HUB.address, HUB.website)}</td></tr>
 </table></td></tr></table>
 </body></html>`;
 
