@@ -11,7 +11,7 @@
  * a steward marks the application paid on /members/pending.
  */
 
-import { emailHeader } from "./email-header"
+import { emailFooter } from "./email-footer"
 import { TOKEN_TERMS } from "./token-terms"
 
 const HUB = {
@@ -96,8 +96,7 @@ export function buildWelcomeEmail(d: MembershipWelcome): { subject: string; html
 <body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-<tr><td style="padding:16px 16px 8px">${emailHeader(HUB.website)}</td></tr>
-<tr><td style="padding:8px 16px 24px">
+<tr><td style="padding:16px 16px 24px">
   <h1 style="font-size:22px;line-height:1.3;margin:12px 0 8px">Welcome, ${esc(d.name)}! 👋</h1>
   <p style="margin:0 0 12px">${esc(opening)}</p>
 
@@ -115,7 +114,7 @@ export function buildWelcomeEmail(d: MembershipWelcome): { subject: string; html
   <p style="margin:28px 0 0;font-size:15px">${questionsHtml}</p>
   <p style="margin:16px 0 0">See you at the hub!</p>
 </td></tr>
-<tr><td style="padding:16px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">${HUB.name} · ${esc(HUB.address)} · <a href="${HUB.website}" style="color:#5d625e">commonshub.brussels</a></td></tr>
+<tr><td style="padding:16px;border-top:1px solid #eaded9">${emailFooter(HUB.address, HUB.website)}</td></tr>
 </table></td></tr></table>
 </body></html>`
 

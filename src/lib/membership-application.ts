@@ -15,7 +15,7 @@
  * community relays) is lib/membership-applications-store.ts.
  */
 
-import { emailHeader } from "./email-header"
+import { emailFooter } from "./email-footer"
 import type { MemberOverview } from "./member-overview"
 import { buildComment, type Community, type MemberLink, type SignedLike, type Template } from "./nostr-conventions"
 
@@ -289,8 +289,7 @@ function render(subject: string, blocks: Block[]): { subject: string; html: stri
 <body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-<tr><td style="padding:16px 16px 8px">${emailHeader(SITE)}</td></tr>
-<tr><td style="padding:8px 16px 24px">
+<tr><td style="padding:16px 16px 24px">
 ${blocks
   .map((b) =>
     "h" in b
@@ -309,7 +308,7 @@ ${blocks
   )
   .join("\n")}
 </td></tr>
-<tr><td style="padding:16px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">Commons Hub Brussels · ${esc(ADDRESS)} · <a href="${SITE}" style="color:#5d625e">commonshub.brussels</a></td></tr>
+<tr><td style="padding:16px;border-top:1px solid #eaded9">${emailFooter(ADDRESS, SITE)}</td></tr>
 </table></td></tr></table>
 </body></html>`
   const text = [
