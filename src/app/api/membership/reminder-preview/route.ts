@@ -67,7 +67,12 @@ export async function POST(request: Request) {
     const vouchers = [{ name: "Leen" }, { name: "Miriam" }, { name: "Xavier" }]
     if ((body.reason as string) === "payment-reminder") {
       const message = typeof (body as { message?: unknown }).message === "string" ? (body as { message: string }).message : undefined
-      if (!body.send) return NextResponse.json(buildPaymentReminderEmail(a, vouchers, message))
+      if (!body.send) {
+        const { readMembers } = await import("@/lib/member-plan")
+        const { memberOverview } = await import("@/lib/member-overview")
+        const members = readMembers()
+        return NextResponse.json(buildPaymentReminderEmail(a, vouchers, message, members ? memberOverview(members) : null))
+      }
       try {
         return NextResponse.json({ sentTo: body.to, id: await sendPaymentReminder(a, vouchers, { message, to: { email: body.to, name: body.name } }) })
       } catch (error) {
