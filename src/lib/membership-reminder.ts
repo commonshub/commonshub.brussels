@@ -27,6 +27,7 @@
  * generated from buildReminderEmail (bun scripts/export-reminder-template.ts).
  */
 
+import { emailHeader } from "./email-header"
 import { createHmac, timingSafeEqual } from "crypto"
 
 import { BANK_DETAILS, formatIban } from "./bank-details"
@@ -39,7 +40,6 @@ const HUB = {
   name: "Commons Hub Brussels",
   address: "Rue de la Madeleine 51, 1000 Brussels",
   website: "https://commonshub.brussels",
-  logoUrl: "https://commonshub.brussels/brandkit/commonshub-logo-sticker.png",
   from: "Commons Hub Brussels <hello@commonshub.brussels>",
   replyTo: "hello@commonshub.brussels",
 }
@@ -146,7 +146,7 @@ export function buildReminderEmail(d: MembershipReminder): { subject: string; ht
 <body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-<tr><td style="padding:16px 16px 8px"><a href="${HUB.website}"><img src="${HUB.logoUrl}" alt="${HUB.name}" width="120" style="display:block;width:120px;height:auto;border:0"></a></td></tr>
+<tr><td style="padding:16px 16px 8px">${emailHeader(HUB.website)}</td></tr>
 <tr><td style="padding:8px 16px 24px">
   <h1 style="font-size:22px;line-height:1.3;margin:12px 0 8px">Hi ${esc(d.name)},</h1>
   <p style="margin:0 0 12px">${esc(opening)}${grace ? ` ${esc(grace)}` : ""}</p>
