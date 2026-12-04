@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 import { auth } from "@/auth"
 import { SignInPrompt } from "@/components/day/sign-in-prompt"
 import { PendingApplications } from "@/components/membership/pending-applications"
-import { isMember } from "@/lib/admin-check"
+import { isMember, isSteward } from "@/lib/admin-check"
 import { VOUCHES_NEEDED, withoutEmail } from "@/lib/membership-application"
 import { hasTokens, isApplicationsConfigured, listApplications, loadVouchers, syncReactionVouches } from "@/lib/membership-applications-store"
 import { COMMUNITY, RELAYS, siteIdentity } from "@/lib/nostr-server"
@@ -50,6 +50,7 @@ export default async function PendingApplicationsPage() {
       applications={shown.map((a) => ({ ...withoutEmail(a), vouchedBy: a.status === "pending" ? (vouchers.get(a.id) ?? []) : (a.vouchers ?? []) }))}
       me={session.user.discordId}
       canVouch={await hasTokens(session.user.discordId)}
+      canMarkPaid={await isSteward()}
       needed={VOUCHES_NEEDED}
       sitePubkey={site.pubkey}
       community={COMMUNITY}

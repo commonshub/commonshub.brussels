@@ -5,10 +5,10 @@
  * the community: Discord (with links that open the right channel in the
  * app), the door, the Monday Heartbeat (optional), the handbook, a shift.
  *
- * The website sends it after a card payment on Stripe for an application
- * (lib/membership-applications-store.ts onboardPaid). Nobody sends it yet
- * for a bank transfer; docs/emails/membership-welcome.* (bun
- * scripts/export-reminder-template.ts) are the templates for whoever will.
+ * The website sends it (lib/membership-applications-store.ts onboardPaid)
+ * after a card payment on Stripe for an application, after a bank transfer
+ * whose message is "Membership <application id>" (onboardTransfers), or when
+ * a steward marks the application paid on /members/pending.
  */
 
 import { TOKEN_TERMS } from "./token-terms"

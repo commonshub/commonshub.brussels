@@ -86,6 +86,10 @@ export interface Application {
   vouchers?: Array<{ discordId: string; name: string }>
   approvedAt?: string
   paidAt?: string
+  /** How it was paid: by card (Stripe), a bank transfer matched by its message, or marked paid by a steward. */
+  paidVia?: "card" | "bank transfer" | "marked"
+  /** The Monerium order of the bank transfer that paid it. */
+  paidOrderId?: string
   /** When we sent the reminder to pay (once, a week after they were accepted). */
   remindedAt?: string
   /** When we invited them to come and meet members (once, two weeks after applying, still short of vouches). */
