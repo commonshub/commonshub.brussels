@@ -41,3 +41,22 @@ describe("payment reminder", () => {
     expect(e.text).not.toContain("couldn't find your membership payment.")
   })
 })
+
+describe("members overview in the reminder", () => {
+  const { memberOverview, groupLine } = jest.requireActual("@/lib/member-overview") as typeof import("@/lib/member-overview")
+  const m = (amount: number, interval: "month" | "year", status = "active", isOrganization = false) =>
+    ({ amount: { value: amount, decimals: 2, currency: "EUR" }, interval, status, isOrganization }) as never
+  const overview = memberOverview([m(10, "month"), m(10, "month", "grace"), m(15, "month"), m(99.96, "year"), m(200.04, "year", "active", true), m(10, "month", "lapsed")])
+
+  it("counts who pays what, people first, rounded to whole euros", () => {
+    expect(overview.total).toBe(5)
+    expect(overview.groups.map(groupLine)).toEqual(["2 people pay €10 a month", "1 person pays €15 a month", "1 person pays €100 a year", "1 organisation pays €200 a year"])
+  })
+
+  it("shows them above the button, which says Pay my membership", () => {
+    const e = buildPaymentReminderEmail({ ...base, status: "approved", monthly: 15 }, [], undefined, overview)
+    expect(e.text).toContain("Join the 5 members who already support the community:")
+    expect(e.text).toContain("2 people pay €10 a month")
+    expect(e.html).toContain(">Pay my membership</a>")
+  })
+})

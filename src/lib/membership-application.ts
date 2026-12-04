@@ -15,6 +15,7 @@
  * community relays) is lib/membership-applications-store.ts.
  */
 
+import { groupLine, type MemberOverview } from "./member-overview"
 import { buildComment, type Community, type MemberLink, type SignedLike, type Template } from "./nostr-conventions"
 
 export const VOUCHES_NEEDED = 3
@@ -401,12 +402,16 @@ export const REMINDER_MESSAGE_MAX = 4000
  * The reminder to pay: a greeting, the message (ours, or one a steward wrote: each blank line
  * starts a paragraph), the button to pay, and how to tell us it's a mistake.
  */
-export function buildPaymentReminderEmail(a: Application, vouchers: Array<{ name: string }>, message?: string): { subject: string; html: string; text: string } {
+export function buildPaymentReminderEmail(a: Application, vouchers: Array<{ name: string }>, message?: string, members?: MemberOverview | null): { subject: string; html: string; text: string } {
   const body = (message?.trim() || paymentReminderMessage(a, vouchers)).slice(0, REMINDER_MESSAGE_MAX)
   return render("Your Commons Hub membership: we couldn't find your payment", [
     { p: `Hi ${firstName(a)},` },
     ...body.split(/\n\s*\n/).map((p) => ({ p: p.trim() })).filter((b) => b.p),
-    { button: a.type === "individual" ? `Pay ${priceOf(a).replace(/ \(.*\)$/, "")}` : "Pay my membership", href: paymentUrlFor(a) },
+    // You wouldn't be the only one: who already pays, and how much.
+    ...(members && members.total > 0
+      ? [{ p: `Join the ${members.total} ${members.total === 1 ? "member who already supports" : "members who already support"} the community:` }, { ul: members.groups.map(groupLine) }]
+      : []),
+    { button: "Pay my membership", href: paymentUrlFor(a) },
     { p: "If this is a mistake (you already paid, or with another email address), just reply to this email and we'll fix it." },
     { p: "The Commons Hub Brussels community" },
   ])
