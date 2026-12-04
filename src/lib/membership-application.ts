@@ -286,11 +286,11 @@ const boxesHtml = (b: { boxes: Box[]; title: string }) =>
 function render(subject: string, blocks: Block[]): { subject: string; html: string; text: string } {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#FBF4F2;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF4F2"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;border:1px solid #eaded9">
-<tr><td style="padding:28px 28px 8px"><a href="${SITE}"><img src="${LOGO}" alt="Commons Hub Brussels" width="120" style="display:block;width:120px;height:auto;border:0"></a></td></tr>
-<tr><td style="padding:8px 28px 32px">
+<body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
+<tr><td style="padding:16px 16px 8px"><a href="${SITE}"><img src="${LOGO}" alt="Commons Hub Brussels" width="120" style="display:block;width:120px;height:auto;border:0"></a></td></tr>
+<tr><td style="padding:8px 16px 24px">
 ${blocks
   .map((b) =>
     "h" in b
@@ -309,7 +309,7 @@ ${blocks
   )
   .join("\n")}
 </td></tr>
-<tr><td style="padding:24px 28px 28px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">Commons Hub Brussels · ${esc(ADDRESS)} · <a href="${SITE}" style="color:#5d625e">commonshub.brussels</a></td></tr>
+<tr><td style="padding:16px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">Commons Hub Brussels · ${esc(ADDRESS)} · <a href="${SITE}" style="color:#5d625e">commonshub.brussels</a></td></tr>
 </table></td></tr></table>
 </body></html>`
   const text = [
@@ -387,33 +387,34 @@ export const PAYMENT_REMINDER_DAYS = 7
  * A week after being accepted without paying: one short reminder. We couldn't find their payment;
  * the link to pay; if it's a mistake, reply and we fix it.
  */
-/** The reminder's message, before the payment button: what a steward can rewrite on /members/pending. */
-export function paymentReminderMessage(a: Pick<Application, "approvedAt">, vouchers: Array<{ name: string }>): string {
+/**
+ * The reminder's whole message, which a steward can rewrite on /members/pending: hello, when they
+ * were accepted and who vouched, who already pays (so they know they're not the only one), and how
+ * to tell us it's a mistake. The email is this message, then the button to pay.
+ */
+export function paymentReminderMessage(a: Pick<Application, "approvedAt" | "name" | "type">, vouchers: Array<{ name: string }>, members?: MemberOverview | null): string {
   const names = vouchers.map((v) => v.name)
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]
   const accepted = a.approvedAt ? new Date(a.approvedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/Brussels" }) : null
-  return `Your membership application was accepted${accepted ? ` on ${accepted}` : ""}${list ? ` (${list} vouched for you)` : ""}, but we couldn't find your membership payment.`
+  return [
+    `Hi ${firstName(a)},`,
+    `Your membership application was accepted${accepted ? ` on ${accepted}` : ""}${list ? ` (${list} vouched for you)` : ""}, but we couldn't find your membership payment.`,
+    ...(members && members.total > 0
+      ? [[`Join the ${members.total} ${members.total === 1 ? "member who already supports" : "members who already support"} the community:`, ...members.groups.map((g) => `- ${groupLine(g)}`)].join("\n")]
+      : []),
+    "If you already paid, or with another email address, just reply to this email and we'll fix it.",
+  ].join("\n\n")
 }
 
 /** A message written on /members/pending: at most this many characters. */
 export const REMINDER_MESSAGE_MAX = 4000
 
-/**
- * The reminder to pay: a greeting, the message (ours, or one a steward wrote: each blank line
- * starts a paragraph), the button to pay, and how to tell us it's a mistake.
- */
+/** The reminder to pay: the message (ours, or a steward's: each blank line starts a paragraph), then the button to pay. */
 export function buildPaymentReminderEmail(a: Application, vouchers: Array<{ name: string }>, message?: string, members?: MemberOverview | null): { subject: string; html: string; text: string } {
-  const body = (message?.trim() || paymentReminderMessage(a, vouchers)).slice(0, REMINDER_MESSAGE_MAX)
+  const body = (message?.trim() || paymentReminderMessage(a, vouchers, members)).slice(0, REMINDER_MESSAGE_MAX)
   return render("Your Commons Hub membership: we couldn't find your payment", [
-    { p: `Hi ${firstName(a)},` },
     ...body.split(/\n\s*\n/).map((p) => ({ p: p.trim() })).filter((b) => b.p),
-    // You wouldn't be the only one: who already pays, and how much.
-    ...(members && members.total > 0
-      ? [{ p: `Join the ${members.total} ${members.total === 1 ? "member who already supports" : "members who already support"} the community:` }, { ul: members.groups.map(groupLine) }]
-      : []),
     { button: "Pay my membership", href: paymentUrlFor(a) },
-    { p: "If this is a mistake (you already paid, or with another email address), just reply to this email and we'll fix it." },
-    { p: "The Commons Hub Brussels community" },
   ])
 }
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 
 import { useNostr } from "@/components/nostr-provider"
 import { Button } from "@/components/ui/button"
+import type { MemberOverview } from "@/lib/member-overview"
 import { EMAIL_LABELS, REMINDER_MESSAGE_MAX, buildVouch, emailTimeline, knownNames, paymentReminderMessage, type PublicApplication } from "@/lib/membership-application"
 
 type Row = PublicApplication & { vouchedBy: Array<{ discordId: string; name: string }> }
@@ -17,6 +18,7 @@ export function PendingApplications({
   me,
   canVouch,
   canMarkPaid,
+  members,
   needed,
   sitePubkey,
   community,
@@ -26,6 +28,8 @@ export function PendingApplications({
   me: string
   canVouch: boolean
   canMarkPaid: boolean
+  /** Who already pays, and how much (counts only): in the reminder to pay. */
+  members: MemberOverview | null
   needed: number
   sitePubkey: string
   community: { guildId: string; name: string }
@@ -77,7 +81,7 @@ export function PendingApplications({
   }
 
   const remind = async (a: Row, test: boolean) => {
-    const message = drafts[a.id] ?? paymentReminderMessage(a, a.vouchedBy)
+    const message = drafts[a.id] ?? paymentReminderMessage(a, a.vouchedBy, members)
     if (!test && !window.confirm(`Send this reminder to ${a.name} now?`)) return
     setBusy(a.id)
     setMessages((m) => ({ ...m, [a.id]: "" }))
@@ -179,18 +183,16 @@ export function PendingApplications({
                 ))}
             </div>
             {composing === a.id && (
-              <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
+              <div className="mt-3">
                 <label htmlFor={`reminder-${a.id}`} className="text-sm font-medium text-foreground">
                   Reminder to {a.name}
                 </label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  The email says “Hi {a.type === "individual" ? a.name.split(" ")[0] : a.name},”, then your message (a blank line starts a new paragraph), then the button to pay. hello@ is in cc.
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">Your message, then the “Pay my membership” button. A blank line starts a new paragraph; hello@ is in cc.</p>
                 <textarea
                   id={`reminder-${a.id}`}
-                  rows={6}
                   maxLength={REMINDER_MESSAGE_MAX}
-                  value={drafts[a.id] ?? paymentReminderMessage(a, a.vouchedBy)}
+                  rows={12}
+                  value={drafts[a.id] ?? paymentReminderMessage(a, a.vouchedBy, members)}
                   onChange={(e) => setDrafts((d) => ({ ...d, [a.id]: e.target.value }))}
                   className="mt-2 w-full rounded-md border border-border bg-background p-2 text-base text-foreground"
                 />

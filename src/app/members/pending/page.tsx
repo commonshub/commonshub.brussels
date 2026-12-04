@@ -7,6 +7,8 @@ import { isMember, isSteward } from "@/lib/admin-check"
 import { VOUCHES_NEEDED, withoutEmail } from "@/lib/membership-application"
 import { hasTokens, isApplicationsConfigured, listApplications, loadVouchers, syncReactionVouches } from "@/lib/membership-applications-store"
 import { COMMUNITY, RELAYS, siteIdentity } from "@/lib/nostr-server"
+import { memberOverview } from "@/lib/member-overview"
+import { readMembers } from "@/lib/member-plan"
 
 // Reads the relays and the session at request time.
 export const dynamic = "force-dynamic"
@@ -52,6 +54,10 @@ export default async function PendingApplicationsPage() {
       me={session.user.discordId}
       canVouch={await hasTokens(session.user.discordId)}
       canMarkPaid={await isSteward()}
+      members={(() => {
+        const m = readMembers()
+        return m ? memberOverview(m) : null
+      })()}
       needed={VOUCHES_NEEDED}
       sitePubkey={site.pubkey}
       community={COMMUNITY}

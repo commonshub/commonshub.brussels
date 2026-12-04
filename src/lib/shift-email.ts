@@ -130,13 +130,13 @@ export function buildShiftEmail(d: ShiftConfirmation): {
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#FBF4F2;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF4F2"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;border:1px solid #eaded9">
-<tr><td style="padding:28px 28px 8px" align="left">
+<body style="margin:0;padding:0;background:#ffffff;color:#001309;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
+<tr><td style="padding:16px 16px 8px" align="left">
   <a href="${HUB.website}"><img src="${HUB.logoUrl}" alt="${HUB.name}" width="120" style="display:block;width:120px;height:auto;border:0"></a>
 </td></tr>
-<tr><td style="padding:8px 28px 32px">
+<tr><td style="padding:8px 16px 24px">
   <h1 style="font-size:22px;line-height:1.3;margin:12px 0 8px">Hi ${esc(d.memberName)}, you're on shift</h1>
   <p style="margin:0 0 16px">${esc(intro)}</p>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF4F2;border-radius:10px">
@@ -169,7 +169,7 @@ ${
   <p style="margin:0 0 8px">${esc(cantMake)}</p>
   ${d.cancelUrl ? `<p style="margin:12px 0 0">${button(d.cancelUrl, "Cancel this shift", "#5d625e", "#c9c2bf")}</p>` : ""}
 </td></tr>
-<tr><td style="padding:24px 28px 28px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">
+<tr><td style="padding:16px;font-size:13px;color:#5d625e;border-top:1px solid #eaded9">
   ${HUB.name} · ${esc(HUB.address)} · <a href="${HUB.website}" style="color:#5d625e">commonshub.brussels</a>
 </td></tr>
 </table></td></tr></table>
