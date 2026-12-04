@@ -41,6 +41,7 @@ import {
   paymentUrlFor,
   vouchersOf,
   withVouchLine,
+  withEmail,
   type Application,
 } from "./membership-application"
 
@@ -223,7 +224,11 @@ async function sendEmail(to: string, name: string, email: { subject: string; htm
 
 export const sendReceived = (a: Application) => sendEmail(a.email, a.name, buildReceivedEmail(a))
 export const sendAccepted = (a: Application, vouchers: Array<{ name: string }>) => sendEmail(a.email, a.name, buildAcceptedEmail(a, vouchers, paymentUrlFor(a)))
-export const sendPaymentReminder = (a: Application, vouchers: Array<{ name: string }>) => sendEmail(a.email, a.name, buildPaymentReminderEmail(a, vouchers))
+export const sendPaymentReminder = (a: Application, vouchers: Array<{ name: string }>, opts: { message?: string; to?: { email: string; name: string } } = {}) => {
+  const email = buildPaymentReminderEmail(a, vouchers, opts.message)
+  // A test goes to the steward only, marked as such, without hello@ in cc.
+  return opts.to ? sendEmail(opts.to.email, opts.to.name, { ...email, subject: `[Test] ${email.subject}` }, false) : sendEmail(a.email, a.name, email)
+}
 export const sendOnboarding = (a: Pick<Application, "id" | "email" | "name" | "type">) =>
   sendEmail(a.email, a.name, buildWelcomeEmail({ name: a.type === "individual" ? a.name.split(" ")[0] : a.name, email: a.email, organisation: a.type === "organisation", claimUrl: claimUrl(a.id) }))
 
@@ -300,7 +305,8 @@ export async function approveIfVouched(id: string): Promise<{ status: Applicatio
   approving.add(id)
   try {
     const approved: Application = { ...a, status: "approved", approvedAt: new Date().toISOString(), vouchers: vouchers.map(({ discordId, name }) => ({ discordId, name })) }
-    await saveApplication(approved)
+    // Paid before being accepted: the welcome email (logged by onboardPaid), not the acceptance.
+    await saveApplication(a.paidAt ? approved : withEmail(approved, "accepted"))
     // Paid before being accepted (a bank transfer): onboard them rather than ask them to pay.
     const paid = !!a.paidAt
     if (paid) await onboardPaid(id, a.paidOrderId ? { via: "bank transfer", orderId: a.paidOrderId, amount: 0, at: Date.parse(a.paidAt!) } : { via: "card" })
@@ -335,7 +341,7 @@ export async function onboardPaid(id: string, how: PaidHow = { via: "card" }): P
     if (!a || a.status === "member") return false
     await sendOnboarding(a)
     await saveApplication({
-      ...a,
+      ...withEmail(a, "welcome"),
       status: "member",
       paidAt: how.via === "bank transfer" ? new Date(how.at).toISOString() : (a.paidAt ?? new Date().toISOString()),
       paidVia: how.via,
@@ -382,6 +388,26 @@ export async function onboardTransfers(now = Date.now()): Promise<string[]> {
   } finally {
     matching = false
   }
+}
+
+/**
+ * A steward sends the reminder to pay from /members/pending, with their own message. A test goes
+ * to the steward; the real one to the applicant, noted on the application and in #membership.
+ */
+export async function remindToPay(id: string, opts: { message?: string; by: string; test?: { email: string; name: string } }): Promise<{ ok: true; remindedAt?: string } | { ok: false; error: string; status: number }> {
+  const a = await getApplication(id)
+  if (!a) return { ok: false, error: "No such application", status: 404 }
+  if (a.status !== "approved") return { ok: false, error: a.status === "member" ? "They already paid." : "They haven't been accepted yet.", status: 409 }
+  const vouchers = a.vouchers ?? []
+  if (opts.test) {
+    await sendPaymentReminder(a, vouchers, { message: opts.message, to: opts.test })
+    return { ok: true }
+  }
+  await sendPaymentReminder(a, vouchers, { message: opts.message })
+  const remindedAt = new Date().toISOString()
+  await saveApplication({ ...withEmail(a, "payment-reminder", opts.by, remindedAt), remindedAt })
+  if (isDiscordConfigured()) sendMessage(MEMBERSHIP, `📨 ${opts.by} sent **${a.name}** a reminder to pay their membership. ([pending applications](<${PENDING_URL}>))`).catch(() => {})
+  return { ok: true, remindedAt }
 }
 
 /**

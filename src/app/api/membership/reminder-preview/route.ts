@@ -66,9 +66,10 @@ export async function POST(request: Request) {
     }
     const vouchers = [{ name: "Leen" }, { name: "Miriam" }, { name: "Xavier" }]
     if ((body.reason as string) === "payment-reminder") {
-      if (!body.send) return NextResponse.json(buildPaymentReminderEmail(a, vouchers))
+      const message = typeof (body as { message?: unknown }).message === "string" ? (body as { message: string }).message : undefined
+      if (!body.send) return NextResponse.json(buildPaymentReminderEmail(a, vouchers, message))
       try {
-        return NextResponse.json({ sentTo: body.to, id: await sendPaymentReminder(a, vouchers) })
+        return NextResponse.json({ sentTo: body.to, id: await sendPaymentReminder(a, vouchers, { message, to: { email: body.to, name: body.name } }) })
       } catch (error) {
         return NextResponse.json({ error: error instanceof Error ? error.message : "Could not send" }, { status: 502 })
       }
