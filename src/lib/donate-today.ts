@@ -80,13 +80,13 @@ export function stripeReceived(txs: Array<Pick<Stripe.BalanceTransaction, "type"
 }
 
 /** The hub's EURe accounts that receive bank transfers (settings.finance.accounts, not archived), lowercase. */
-const HUB_ADDRESSES = new Set(
+export const HUB_ADDRESSES = new Set(
   settings.finance.accounts
     .filter((a) => a.provider === "etherscan" && "token" in a && a.token?.symbol === "EURe" && !("archivedAt" in a && a.archivedAt))
     .map((a) => ("address" in a ? String(a.address).toLowerCase() : "")),
 )
 /** The hub's own bank accounts: money moved from them is not money received. */
-const HUB_IBANS = new Set(settings.finance.accounts.filter((a) => "iban" in a && a.iban).map((a) => String((a as { iban: string }).iban).replace(/\s/g, "")))
+export const HUB_IBANS = new Set(settings.finance.accounts.filter((a) => "iban" in a && a.iban).map((a) => String((a as { iban: string }).iban).replace(/\s/g, "")))
 /** Transfers that are the hub's own money arriving: Stripe's payouts, or the hub sending to itself. */
 const OWN_SENDER = /stripe|commons\s*hub/i
 
@@ -136,7 +136,7 @@ async function stripeSince(sinceMs: number): Promise<Received[]> {
   return stripeReceived(txs)
 }
 
-async function moneriumOrders(): Promise<MoneriumOrder[]> {
+export async function moneriumOrders(): Promise<MoneriumOrder[]> {
   const id = process.env.MONERIUM_CLIENT_ID
   const secret = process.env.MONERIUM_CLIENT_SECRET
   if (!id || !secret) return []

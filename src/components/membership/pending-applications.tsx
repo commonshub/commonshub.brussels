@@ -16,6 +16,7 @@ export function PendingApplications({
   applications,
   me,
   canVouch,
+  canMarkPaid,
   needed,
   sitePubkey,
   community,
@@ -24,6 +25,7 @@ export function PendingApplications({
   applications: Row[]
   me: string
   canVouch: boolean
+  canMarkPaid: boolean
   needed: number
   sitePubkey: string
   community: { guildId: string; name: string }
@@ -49,6 +51,23 @@ export function PendingApplications({
       router.refresh()
     } catch (error) {
       setMessages((m) => ({ ...m, [a.id]: error instanceof Error ? error.message : "Could not record the vouch" }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const markPaid = async (a: Row) => {
+    if (!window.confirm(`Mark ${a.name}'s membership as paid? They'll get the welcome email now.`)) return
+    setBusy(a.id)
+    setMessages((m) => ({ ...m, [a.id]: "" }))
+    try {
+      const res = await fetch("/api/membership/mark-paid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: a.id }) })
+      const data = (await res.json()) as { already?: boolean; error?: string }
+      if (!res.ok) throw new Error(data.error || "Could not mark it as paid")
+      setMessages((m) => ({ ...m, [a.id]: data.already ? `${a.name} was already a member.` : `Done: ${a.name} is a member and got the welcome email.` }))
+      router.refresh()
+    } catch (error) {
+      setMessages((m) => ({ ...m, [a.id]: error instanceof Error ? error.message : "Could not mark it as paid" }))
     } finally {
       setBusy(null)
     }
@@ -90,10 +109,19 @@ export function PendingApplications({
                 ))}
             </dl>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-              <span className="text-sm text-muted-foreground">
-                {a.status === "pending" ? `${a.vouchedBy.length} of ${needed} vouches` : a.status === "approved" ? "Accepted, waiting for the payment" : "Member 🎉"}
-                {a.vouchedBy.length > 0 && <>: {a.vouchedBy.map((v) => v.name).join(", ")}</>}
+              <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <StatusBadge status={a.status} />
+                <span>
+                  {a.status === "pending" ? `${a.vouchedBy.length} of ${needed} vouches` : a.status === "member" && a.paidAt ? `paid ${when(a.paidAt)}${a.paidVia === "bank transfer" ? " by bank transfer" : a.paidVia === "marked" ? " (marked by a steward)" : ""}` : "vouched"}
+                  {a.vouchedBy.length > 0 && <>: {a.vouchedBy.map((v) => v.name).join(", ")}</>}
+                  {a.status === "pending" && a.paidAt && " · already paid"}
+                </span>
               </span>
+              {a.status === "approved" && canMarkPaid && (
+                <Button size="sm" variant="outline" disabled={busy === a.id} onClick={() => markPaid(a)}>
+                  {busy === a.id ? "Sending…" : "Mark as paid"}
+                </Button>
+              )}
               {a.status === "pending" &&
                 (mine ? (
                   <span className="text-sm font-medium text-primary">You vouched</span>
@@ -109,4 +137,15 @@ export function PendingApplications({
       })}
     </ul>
   )
+}
+
+const STATUS: Record<Row["status"], { label: string; className: string }> = {
+  pending: { label: "Pending vouches", className: "bg-muted text-muted-foreground" },
+  approved: { label: "Pending payment", className: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" },
+  member: { label: "Member 🎉", className: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100" },
+}
+
+function StatusBadge({ status }: { status: Row["status"] }) {
+  const s = STATUS[status]
+  return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${s.className}`}>{s.label}</span>
 }

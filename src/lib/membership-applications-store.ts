@@ -301,9 +301,12 @@ export async function approveIfVouched(id: string): Promise<{ status: Applicatio
   try {
     const approved: Application = { ...a, status: "approved", approvedAt: new Date().toISOString(), vouchers: vouchers.map(({ discordId, name }) => ({ discordId, name })) }
     await saveApplication(approved)
-    await sendAccepted(approved, vouchers)
+    // Paid before being accepted (a bank transfer): onboard them rather than ask them to pay.
+    const paid = !!a.paidAt
+    if (paid) await onboardPaid(id, a.paidOrderId ? { via: "bank transfer", orderId: a.paidOrderId, amount: 0, at: Date.parse(a.paidAt!) } : { via: "card" })
+    else await sendAccepted(approved, vouchers)
     if (isDiscordConfigured()) {
-      sendMessage(MEMBERSHIP, `✅ **${a.name}**'s membership application was approved: ${vouchers.map((v) => `<@${v.discordId}>`).join(", ")} vouched. They got the payment link.`).catch(() => {})
+      sendMessage(MEMBERSHIP, `✅ **${a.name}**'s membership application was approved: ${vouchers.map((v) => `<@${v.discordId}>`).join(", ")} vouched. ${paid ? "They had already paid, so they got the onboarding email." : "They got the payment link."}`).catch(() => {})
       for (const v of vouchers) sendDirectMessage(v.discordId, `✅ ${a.name} was accepted as a member, thanks to your vouch. Say hi when you see them at the hub!`).catch(() => {})
     }
     return { status: "approved", vouchers }
@@ -312,14 +315,73 @@ export async function approveIfVouched(id: string): Promise<{ status: Applicatio
   }
 }
 
+/** How a membership was paid: by card (Stripe), a bank transfer we matched, or marked paid by a steward. */
+export type PaidHow = { via: "card" } | { via: "bank transfer"; orderId: string; amount: number; at: number } | { via: "marked"; by: string }
+
+const paidLine = (a: Application, how: PaidHow) =>
+  how.via === "bank transfer"
+    ? `🎉 **${a.name}** paid their membership by bank transfer${how.amount ? ` (€${how.amount})` : ""} and got the onboarding email. Welcome!`
+    : how.via === "marked"
+      ? `🎉 **${a.name}**'s membership was marked as paid by ${how.by}, and they got the onboarding email. Welcome!`
+      : `🎉 **${a.name}** paid their membership and got the onboarding email. Welcome!`
+
 /** A paid application: send the onboarding email (once) and mark them a member. */
-export async function onboardPaid(id: string): Promise<boolean> {
-  const a = await getApplication(id)
-  if (!a || a.status === "member") return false
-  await sendOnboarding(a)
-  await saveApplication({ ...a, status: "member", paidAt: new Date().toISOString() })
-  if (isDiscordConfigured()) sendMessage(MEMBERSHIP, `🎉 **${a.name}** paid their membership and got the onboarding email. Welcome! ([pending applications](<${PENDING_URL}>))`).catch(() => {})
-  return true
+const onboarding = new Set<string>()
+export async function onboardPaid(id: string, how: PaidHow = { via: "card" }): Promise<boolean> {
+  if (onboarding.has(id)) return false
+  onboarding.add(id)
+  try {
+    const a = await getApplication(id)
+    if (!a || a.status === "member") return false
+    await sendOnboarding(a)
+    await saveApplication({
+      ...a,
+      status: "member",
+      paidAt: how.via === "bank transfer" ? new Date(how.at).toISOString() : (a.paidAt ?? new Date().toISOString()),
+      paidVia: how.via,
+      ...(how.via === "bank transfer" ? { paidOrderId: how.orderId } : {}),
+    })
+    if (isDiscordConfigured()) sendMessage(MEMBERSHIP, `${paidLine(a, how)} ([pending applications](<${PENDING_URL}>))`).catch(() => {})
+    return true
+  } finally {
+    onboarding.delete(id)
+  }
+}
+
+/**
+ * Bank transfers whose message is "Membership <application id>" (the
+ * transfer page from the acceptance email): an accepted application is
+ * onboarded, like after a card payment. One that arrives before the
+ * vouches is noted (paidAt), and the applicant is onboarded instead of
+ * getting the payment link once they're accepted. Only transfers of the
+ * last 60 days are looked at.
+ */
+let matching = false
+export async function onboardTransfers(now = Date.now()): Promise<string[]> {
+  if (matching) return []
+  matching = true
+  try {
+    const { moneriumOrders, HUB_ADDRESSES } = await import("./donate-today")
+    const { membershipTransfers, applicationFor } = await import("./membership-transfers")
+    const transfers = membershipTransfers(await moneriumOrders(), HUB_ADDRESSES).filter((t) => t.at > now - 60 * 86_400_000)
+    if (transfers.length === 0) return []
+    const applications = await listApplications()
+    const done: string[] = []
+    for (const t of transfers) {
+      const a = applicationFor(t.ref, applications)
+      if (!a || a.status === "member") continue
+      if (a.status === "approved") {
+        if (await onboardPaid(a.id, { via: "bank transfer", orderId: t.orderId, amount: t.amount, at: t.at })) done.push(a.id)
+      } else if (!a.paidAt) {
+        await saveApplication({ ...a, paidAt: new Date(t.at).toISOString(), paidVia: "bank transfer", paidOrderId: t.orderId })
+        a.paidAt = new Date(t.at).toISOString()
+        if (isDiscordConfigured()) sendMessage(MEMBERSHIP, `💶 **${a.name}** paid their membership by bank transfer (€${t.amount}) before being accepted: they'll get the onboarding email once vouched. ([pending applications](<${PENDING_URL}>))`).catch(() => {})
+      }
+    }
+    return done
+  } finally {
+    matching = false
+  }
 }
 
 /**
