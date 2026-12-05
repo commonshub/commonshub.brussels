@@ -2,6 +2,8 @@
  * Centralized Discord API client with rate limiting, caching, and logging
  */
 
+import { matchMembers, type NamedMember } from "./member-match"
+
 const DISCORD_API_BASE = "https://discord.com/api/v10"
 
 // Track all API calls for debugging
@@ -327,6 +329,43 @@ export async function searchGuildMembers(guildId: string, query: string, limit =
       displayName: (m.nick || m.user.global_name || m.user.username).slice(0, 60),
       avatar: m.user.avatar ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=128` : null,
     }))
+}
+
+type RawMember = { nick?: string | null; avatar?: string | null; user: { id: string; username: string; global_name?: string | null; avatar?: string | null; bot?: boolean } }
+
+const memberCache = new Map<string, { at: number; members: NamedMember[] }>()
+const MEMBER_CACHE_MS = 10 * 60_000
+
+/** Every human member of the server (paged by 1000), cached ten minutes. */
+export async function listGuildMembers(guildId: string): Promise<NamedMember[]> {
+  const cached = memberCache.get(guildId)
+  if (cached && Date.now() - cached.at < MEMBER_CACHE_MS) return cached.members
+  const all: RawMember[] = []
+  let after = "0"
+  for (let page = 0; page < 20; page++) {
+    const res = await discordGet(`/guilds/${guildId}/members?limit=1000&after=${after}`)
+    if (!res.ok) throw new Error(`Discord member list failed: ${res.status}`)
+    const batch = (await res.json()) as RawMember[]
+    all.push(...batch)
+    if (batch.length < 1000) break
+    after = batch[batch.length - 1].user.id
+  }
+  const members = all
+    .filter((m) => !m.user.bot)
+    .map((m) => ({
+      id: m.user.id,
+      username: m.user.username,
+      displayName: (m.nick || m.user.global_name || m.user.username).slice(0, 60),
+      avatar: m.user.avatar ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=128` : null,
+      names: [m.user.username, m.user.global_name, m.nick].filter((n): n is string => !!n),
+    }))
+  memberCache.set(guildId, { at: Date.now(), members })
+  return members
+}
+
+/** Members whose username or name contains `query` anywhere; Discord's own search only matches the start. */
+export async function findGuildMembers(guildId: string, query: string, limit = 12): Promise<NamedMember[]> {
+  return matchMembers(await listGuildMembers(guildId), query, limit)
 }
 
 /** A direct message from the bot to one member. */
