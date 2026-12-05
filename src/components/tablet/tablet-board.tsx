@@ -81,6 +81,7 @@ const noon = (day: string) => Date.parse(`${day}T12:00:00Z`);
 
 export interface Member {
   id: string;
+  username?: string;
   displayName: string;
   avatar: string | null;
 }
@@ -454,6 +455,13 @@ function SignupSheet({
                       >
                         <Avatar src={m.avatar} name={m.displayName} size={6} />
                         <span className="font-semibold">{m.displayName}</span>
+                        {m.username &&
+                          m.username.toLowerCase() !==
+                            m.displayName.toLowerCase() && (
+                            <span className="text-muted-foreground">
+                              @{m.username}
+                            </span>
+                          )}
                       </button>
                     ))}
                     {query.trim() &&
