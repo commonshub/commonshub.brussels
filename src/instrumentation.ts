@@ -34,7 +34,8 @@ export async function register() {
     syncReactionVouches()
       .catch((error) => console.error("[membership] reaction sync failed:", error))
       .finally(() => (running = false))
-  }, 2 * 60_000)
+    // Hourly is enough: opening /members/pending also syncs, so a member who looks sees the latest.
+  }, 60 * 60_000)
   // Accepted a week ago and not paid: one personal reminder (checked hourly, sent in the daytime).
   if (PAYMENT_REMINDERS)
     setInterval(() => {
