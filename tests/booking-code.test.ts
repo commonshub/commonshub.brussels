@@ -24,7 +24,7 @@ const codeFor = (email: string, now = Date.now()) => issueLinkCode("booking-requ
 
 beforeEach(() => {
   mockSendEmail.mockReset().mockResolvedValue({})
-  mockBotLogin.mockReset().mockResolvedValue({ status: 200, body: { ok: true } })
+  mockBotLogin.mockReset().mockResolvedValue({ status: 200, body: { ok: true, sent: false } as { ok: boolean } })
   mockIsMember.mockReset().mockReturnValue(false)
 })
 
@@ -37,14 +37,23 @@ describe("room booking request codes", () => {
     const code = subject.match(/^(\d{6}) /)?.[1]
     expect(code).toBe(codeFor("someone@example.org"))
     expect(checkBookingCode("someone@example.org", code!)).toBe("ok")
-    expect(mockBotLogin).not.toHaveBeenCalled()
   })
 
-  test("a member's address gets the bot's sign-in code instead", async () => {
+  test("someone in our books (customer or member) gets the bot's sign-in code instead", async () => {
+    mockBotLogin.mockResolvedValue({ status: 200, body: { ok: true, sent: true } as { ok: boolean } })
+    expect(await sendBookingCode("customer@example.org")).toEqual({ ok: true })
+    expect(mockBotLogin).toHaveBeenCalledWith("code", { email: "customer@example.org" })
+    expect(mockSendEmail).not.toHaveBeenCalled()
+  })
+
+  test("an older bot that doesn't say: members get its code, others the site's", async () => {
+    mockBotLogin.mockResolvedValue({ status: 200, body: { ok: true } })
     mockIsMember.mockReturnValue(true)
     expect(await sendBookingCode("member@example.org")).toEqual({ ok: true })
-    expect(mockBotLogin).toHaveBeenCalledWith("code", { email: "member@example.org" })
     expect(mockSendEmail).not.toHaveBeenCalled()
+    mockIsMember.mockReturnValue(false)
+    expect(await sendBookingCode("new@example.org")).toEqual({ ok: true })
+    expect(mockSendEmail).toHaveBeenCalledTimes(1)
   })
 
   test("a code for another address doesn't work", () => {

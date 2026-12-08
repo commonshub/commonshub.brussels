@@ -111,7 +111,7 @@ export function BookingCodeStep({ req }: { req: BookingRequest }) {
       <div className="flex items-start gap-3">
         <Mail className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
         <p className="text-sm">
-          We emailed a 6-digit code to <strong className="break-all">{req.payload?.email}</strong>. Type it here to send your request.
+          We emailed a 6-digit code to <strong className="break-all">{req.payload?.email}</strong>. Type it here to continue.
         </p>
       </div>
       <div className="space-y-2">

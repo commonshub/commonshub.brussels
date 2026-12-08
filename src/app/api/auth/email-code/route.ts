@@ -26,5 +26,7 @@ export async function POST(request: Request) {
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 200) : ""
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return NextResponse.json({ ok: false, error: "That email address doesn't look valid." }, { status: 400 })
   const answer = await callBotLogin("code", { email })
-  return NextResponse.json(answer.body, { status: answer.status })
+  // The bot says whether a code went out (`sent`): never tell the browser, so nobody can probe who is in our books.
+  const { sent: _sent, ...forBrowser } = answer.body as typeof answer.body & { sent?: boolean }
+  return NextResponse.json(forBrowser, { status: answer.status })
 }

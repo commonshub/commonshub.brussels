@@ -11,11 +11,12 @@ import { callBotLogin } from "./token-bot"
  * The 6-digit code that proves a room-booking request comes from the owner of
  * the address (no more spam requests in hello@'s inbox).
  *
- * A member's address gets the bot's sign-in code instead (lib/token-bot.ts
- * callBotLogin): typing it signs them in, and they book the room themselves,
- * as on their dashboard. Everyone else gets a code from the site (stateless,
- * lib/member-link-code.ts) and their request goes to the team as before. The
- * answer is the same either way, so the form can't tell who is a member.
+ * Someone already in our books (an Odoo contact: a customer or a member) gets
+ * the bot's sign-in code (lib/token-bot.ts callBotLogin): typing it signs them
+ * in, and they book the room themselves, as on their dashboard (members at
+ * the member price, others at the regular one). Someone new gets a code from
+ * the site (stateless, lib/member-link-code.ts) and their request goes to the
+ * team, who onboard them. The browser gets the same answer either way.
  */
 
 const ACCOUNT = "booking-request"
@@ -38,10 +39,11 @@ export async function sendBookingCode(rawEmail: string, now = Date.now()): Promi
   sent.set(email, [...recent, now])
   if (sent.size > 10_000) sent.clear()
 
-  if (isMemberEmail(memberIdForEmail(email))) {
-    const answer = await callBotLogin("code", { email })
-    return answer.body.ok ? { ok: true } : { ok: false, error: answer.body.error ?? "Could not send the code, please try again.", status: answer.status }
-  }
+  // The bot emails a sign-in code only to an address Odoo knows, and tells us (`sent`) whether it did.
+  const answer = await callBotLogin("code", { email })
+  const botSent = (answer.body as { sent?: boolean }).sent
+  if (answer.body.ok && (botSent === true || (botSent === undefined && isMemberEmail(memberIdForEmail(email))))) return { ok: true }
+  if (!answer.body.ok && answer.status === 429) return { ok: false, error: answer.body.error ?? "Too many codes: wait a minute.", status: 429 }
   const secret = codeSecret()
   const code = secret && issueLinkCode(ACCOUNT, target(email), now, secret)
   if (!code) return { ok: false, error: "Booking requests aren't available right now.", status: 503 }
