@@ -75,7 +75,7 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
       <p className="mt-1 text-muted-foreground">Welcome home.</p>
 
       {/* The three top actions. Their Discord member role lets them in; a membership that's clearly no longer paid locks the door and Elinor. */}
-      <div className="mt-8 grid min-w-0 items-start gap-4 sm:grid-cols-3">
+      <div className="mt-8 grid min-w-0 items-stretch gap-4 sm:grid-cols-3">
         <DoorTile name={user.username} readOnly={readOnly} locked={!!locked} />
         <Suspense fallback={<div className="h-16 animate-pulse rounded-2xl bg-muted" />}>
           <CoworkBox who={user.discordId} guest disabled={readOnly} text="Contributor coworking with your tokens, a guest pass for half a day or a day, or unlimited coworking every month." />

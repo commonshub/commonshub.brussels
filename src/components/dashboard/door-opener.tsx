@@ -24,7 +24,7 @@ type State = { step: "idle" } | { step: "knocking" } | { step: "open"; visitors:
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Brussels", hour: "2-digit", minute: "2-digit" })
 
-/** `compact`: as tall as the dashboard's folding tiles (Cowork, Book a room) beside it: one line, no address. */
+/** `compact`: a little less padding, in the dashboard's row of top actions (Cowork, Book a room beside it). */
 export function DoorOpener({ name, demo, refresh, compact }: { name: string; demo?: { visitors: DoorVisitor[]; fail?: boolean }; refresh?: boolean; compact?: boolean }) {
   const [state, setState] = useState<State>({ step: "idle" })
   const router = useRouter()
@@ -66,7 +66,7 @@ export function DoorOpener({ name, demo, refresh, compact }: { name: string; dem
           </span>
           <span>
             <span className="block text-lg font-bold">{opened ? "Door open, come in!" : busy ? "Knock knock…" : state.step === "stuck" ? "The door didn't open" : "Open the door"}</span>
-            <span className={`${compact && !opened && state.step !== "stuck" ? "sr-only" : "block"} text-sm opacity-90`}>{opened ? "Give it a push · tap to open it again" : state.step === "stuck" ? "Tap to try again" : "Rue de la Madeleine 51"}</span>
+            <span className="block text-sm opacity-90">{opened ? "Give it a push · tap to open it again" : state.step === "stuck" ? "Tap to try again" : "Rue de la Madeleine 51"}</span>
           </span>
         </button>
       </form>
