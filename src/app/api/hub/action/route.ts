@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server"
 
 import settings from "@/settings/settings.json"
-import { isDiscordConfigured, sendMessage } from "@/lib/discord"
+import { isDiscordConfigured, listGuildMembers, sendMessage } from "@/lib/discord"
 import { dayKey } from "@/lib/events-board-format"
 import { hubAccess, peopleFrom, personFrom } from "@/lib/hub-access"
 import { checkIn, checkOut } from "@/lib/hub-checkins"
-import { actOn, addTask, markDone } from "@/lib/hub-tasklist"
+import { actOn, addComment, addTask, deleteTask, markDone } from "@/lib/hub-tasklist"
 import { andList, type HubPerson } from "@/lib/hub-types"
 
 export const dynamic = "force-dynamic"
@@ -23,8 +23,9 @@ const mention = (p: HubPerson) => (p.discordId ? `<@${p.discordId}>` : p.name)
 
 /**
  * What "Today at the Commons Hub" does (lib/hub-types.ts HubAction):
- * check in, add a todo, claim one, mark one done, record a contribution
- * (a todo added already done), thank someone (#praise on Discord).
+ * check in, add a todo, claim one, mark one done, comment on one (its
+ * details), delete one, record a contribution (a todo added already done),
+ * thank someone (#praise on Discord).
  *
  * From the hub's paired tablet, for whoever is standing there (they pick
  * themselves); for a member signed in on /today, always as that member,
@@ -87,6 +88,22 @@ export async function POST(request: Request) {
         const people = await many(body.people)
         if (!taskId || people.length === 0) return bad("Pick who did it")
         await markDone(taskId, people)
+        return NextResponse.json({ ok: true })
+      }
+      case "comment": {
+        // Line breaks kept: a comment is the task's details.
+        const comment = typeof body.text === "string" ? body.text.replace(/\r\n?/g, "\n").trim().slice(0, 2000) : ""
+        if (!taskId || !comment) return bad("Write something first")
+        const by = me ?? (await personFrom(body.by)) ?? { name: "Someone at the hub" }
+        await addComment(taskId, comment, by)
+        return NextResponse.json({ ok: true })
+      }
+      case "delete": {
+        if (!taskId) return bad("Pick a todo")
+        const members = async () => (isDiscordConfigured() ? (await listGuildMembers(settings.discord.guildId)).map((m) => ({ discordId: m.id, name: m.displayName })) : [])
+        const r = await deleteTask(taskId, members)
+        if (r === "not-found") return bad("That todo isn't on the list anymore", 404)
+        if (r === "not-ours") return bad("This todo was added on tasklist.sh: only whoever added it can delete it, there.", 409)
         return NextResponse.json({ ok: true })
       }
       case "contribution": {

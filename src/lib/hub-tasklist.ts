@@ -54,7 +54,7 @@ const clip = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " "
  */
 export function foldTasks(events: NostrEvent[], listId = TASKLIST_ID): { name?: string; tasks: HubTask[] } {
   const sorted = [...events].filter((e) => e.tags.some((t) => t[0] === "t" && t[1] === listId)).sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-  type T = HubTask & { creator: string; assigneeKey?: string; deleted?: boolean }
+  type T = HubTask & { deleted?: boolean }
   const tasks = new Map<string, T>()
   let name: string | undefined
   for (const e of sorted) {
@@ -62,7 +62,7 @@ export function foldTasks(events: NostrEvent[], listId = TASKLIST_ID): { name?: 
     if (e.kind === KIND_TASK) {
       const title = clip(e.content, 300)
       if (!title || tasks.has(e.id)) continue
-      tasks.set(e.id, { id: e.id, title, createdAt: e.created_at * 1000, createdBy: who, creator: e.pubkey, done: false, doneBy: [] })
+      tasks.set(e.id, { id: e.id, title, createdAt: e.created_at * 1000, createdBy: who, creatorKey: e.pubkey, comments: [], done: false, doneBy: [] })
     } else if (e.kind === KIND_ACTION) {
       const task = tasks.get(tag(e, "e") ?? "")
       if (!task || task.deleted) continue
@@ -73,14 +73,19 @@ export function foldTasks(events: NostrEvent[], listId = TASKLIST_ID): { name?: 
         if (!task.done) Object.assign(task, { done: true, doneAt: e.created_at * 1000, doneBy: [] })
         if (!task.doneBy.includes(who)) task.doneBy.push(who)
       } else if (action === "undone") Object.assign(task, { done: false, doneAt: undefined, doneBy: [] })
-      else if (action === "delete" && e.pubkey === task.creator) task.deleted = true
+      else if (action === "delete" && e.pubkey === task.creatorKey) task.deleted = true
+    } else if (e.kind === KIND_COMMENT) {
+      const task = tasks.get(tag(e, "e") ?? "")
+      const text = e.content.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 2000)
+      if (!task || task.deleted || !text || task.comments?.some((c) => c.id === e.id)) continue
+      ;(task.comments ??= []).push({ id: e.id, by: who, at: e.created_at * 1000, text })
     } else if (e.kind === KIND_LIST_NAME) {
       name = clip(e.content, 48) || name
     }
   }
   return {
     name,
-    tasks: [...tasks.values()].filter((t) => !t.deleted).map(({ creator: _c, assigneeKey: _a, deleted: _d, ...t }) => t),
+    tasks: [...tasks.values()].filter((t) => !t.deleted).map(({ deleted: _d, ...t }) => t),
   }
 }
 
@@ -139,6 +144,31 @@ export async function addTask(title: string, by: HubPerson): Promise<NostrEvent>
 }
 
 export const actOn = (taskId: string, action: TaskAction, as: HubPerson) => publish(as, KIND_ACTION, "", [["e", taskId], ["action", action]])
+
+/** A comment on a task (its details), as on tasklist.sh: up to 2000 characters, line breaks kept. */
+export async function addComment(taskId: string, text: string, by: HubPerson): Promise<NostrEvent> {
+  const body = text.replace(/\r\n?/g, "\n").trim().slice(0, 2000)
+  if (!body) throw new Error("Write something first")
+  return publish(by, KIND_COMMENT, body, [["e", taskId]])
+}
+
+/**
+ * Delete a task. By tasklist's rules only its creator can, so it's signed with the creator's key:
+ * found among the keys the site derives (any member of the Discord server, the guest name the
+ * task carries, "Someone at the hub"). A task created elsewhere (on tasklist.sh) can't be.
+ */
+export async function deleteTask(taskId: string, members: () => Promise<HubPerson[]>): Promise<"deleted" | "not-found" | "not-ours"> {
+  const events = await listEvents()
+  const created = events.find((e) => e.kind === KIND_TASK && e.id === taskId)
+  if (!created || !foldTasks(events).tasks.some((t) => t.id === taskId)) return "not-found"
+  const named = clip(tag(created, "name"), 60)
+  const guests: HubPerson[] = [...(named ? [{ name: named }] : []), { name: "Someone at the hub" }]
+  let creator = guests.find((p) => personPubkey(p) === created.pubkey)
+  if (!creator) creator = (await members()).find((p) => personPubkey(p) === created.pubkey)
+  if (!creator) return "not-ours"
+  await actOn(taskId, "delete", creator)
+  return "deleted"
+}
 
 /** A task done by one or more people: one "done" each, so each name shows. */
 export async function markDone(taskId: string, people: HubPerson[]): Promise<void> {

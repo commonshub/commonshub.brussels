@@ -10,8 +10,8 @@ jest.mock("nostr-tools/pure", () => ({ getPublicKey: (sk: Uint8Array) => require
 jest.mock("nostr-tools/pool", () => ({ SimplePool: class {} }))
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { foldTasks, KIND_ACTION, KIND_LIST_NAME, KIND_TASK, personPubkey } = require("@/lib/hub-tasklist") as typeof import("@/lib/hub-tasklist")
-const { andList, personKey } = require("@/lib/hub-types") as typeof import("@/lib/hub-types")
+const { foldTasks, KIND_ACTION, KIND_COMMENT, KIND_LIST_NAME, KIND_TASK, personPubkey } = require("@/lib/hub-tasklist") as typeof import("@/lib/hub-tasklist")
+const { andList, orderTodos, personKey } = require("@/lib/hub-types") as typeof import("@/lib/hub-types")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const LIST = "0123456789abcdef"
@@ -31,6 +31,31 @@ const ev = (pubkey: string, kind: number, content: string, name: string, tags: s
 const act = (sk: string, name: string, task: Event, action: string) => ev(sk, KIND_ACTION, "", name, [["e", task.id], ["action", action]])
 
 describe("the hub's tasklist (tasklist.sh rules)", () => {
+  test("comments are a task's details: oldest first, line breaks kept, none on another list or task", () => {
+    const task = ev(ana, KIND_TASK, "Fix the door", "Ana")
+    const other = ev(leo, KIND_TASK, "Buy coffee", "Leo")
+    const events = [
+      task,
+      other,
+      ev(leo, KIND_COMMENT, "The code is\r\n1234\n\n\n\nAsk Ana", "Leo", [["e", task.id]]),
+      ev(ana, KIND_COMMENT, "Thanks!", "Ana", [["e", task.id]]),
+      ev(ana, KIND_COMMENT, "   ", "Ana", [["e", task.id]]),
+      ev(ana, KIND_COMMENT, "elsewhere", "Ana", [["e", task.id]], "ffffffffffffffff"),
+    ]
+    const fixed = foldTasks(events, LIST).tasks.find((x) => x.id === task.id)!
+    expect(fixed.comments?.map((c) => [c.by, c.text])).toEqual([["Leo", "The code is\n1234\n\nAsk Ana"], ["Ana", "Thanks!"]])
+    expect(fixed.creatorKey).toBe(ana)
+    expect(foldTasks(events, LIST).tasks.find((x) => x.id === other.id)!.comments ?? []).toEqual([])
+  })
+
+  test("the list's order: yours first, then newest first, those someone else took last", () => {
+    const todo = (id: string, createdAt: number, assigneeKey?: string) => ({ id, createdAt, ...(assigneeKey ? { assigneeKey, assignee: "x" } : {}) })
+    const list = [todo("old", 1), todo("new", 3), todo("theirs", 4, leo), todo("mine-old", 0, ana), todo("mid", 2)]
+    expect(orderTodos(list, ana).map((x) => x.id)).toEqual(["mine-old", "new", "mid", "old", "theirs"])
+    // On the tablet nobody is "you": every taken todo goes last.
+    expect(orderTodos(list).map((x) => x.id)).toEqual(["new", "mid", "old", "theirs", "mine-old"])
+  })
+
   test("tasks, claims, done by several people, and the list's name", () => {
     const compost = ev(ana, KIND_TASK, "Empty the compost bin", "Ana")
     const milk = ev(leo, KIND_TASK, "  Buy   oat milk ", "Leo")
