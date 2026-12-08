@@ -1,3 +1,6 @@
+import { HubHome } from "@/components/hub/hub-home"
+import { signedInMember } from "@/lib/hub-access"
+import { loadHubToday } from "@/lib/hub-today"
 import Link from "next/link"
 import { Suspense } from "react"
 import { ArrowRight, CalendarDays, Eye, Hand, MapPin, Presentation, UserRound } from "lucide-react"
@@ -36,6 +39,19 @@ type User = { discordId: string; username: string; email?: string | null; avatar
  * When chb has no email for their membership, a card asks for one (lib/partner-email.ts).
  * Their token balance is in the header.
  */
+/** /today's "On shift today" and "To do", for the member signed in. */
+async function HubCards() {
+  const me = await signedInMember()
+  if (!me) return null
+  const today = await loadHubToday({ trusted: true, me }).catch(() => null)
+  if (!today) return null
+  return (
+    <div className="mt-4">
+      <HubHome initial={today} mode="me" embedded />
+    </div>
+  )
+}
+
 export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid?: string; viewAs?: { by: string } }) {
   const { plan, candidate } = await findPlan(user)
   const readOnly = !!viewAs
@@ -65,6 +81,13 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
       <Suspense fallback={<div className="mt-6 h-32 animate-pulse rounded-2xl bg-muted" />}>
         <TodayAtTheHub me={{ username: user.username, avatar }} />
       </Suspense>
+
+      {/* Today's shifts and the todos, the same cards and actions as /today (their own dashboard only). */}
+      {!readOnly && (
+        <Suspense fallback={<div className="mt-4 h-48 animate-pulse rounded-2xl bg-muted" />}>
+          <HubCards />
+        </Suspense>
+      )}
 
       <div className="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2">
         <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-muted" />}>
