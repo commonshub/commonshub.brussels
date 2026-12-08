@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { useState } from "react"
+import { BookingCodeStep, MemberBookingFromRequest, useBookingRequest } from "@/components/booking/use-booking-request"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -98,8 +99,9 @@ interface RoomBookingFormProps {
 export function RoomBookingForm({ roomId, roomName, pricePerHour, tokensPerHour, bookableFrom }: RoomBookingFormProps) {
   const fromHour = bookableFromHour(bookableFrom)
   const timeOptions = TIME_OPTIONS.filter((opt) => opt.hour >= fromHour)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const req = useBookingRequest()
+  const isSubmitting = req.busy
+  const submitted = req.stage === "sent"
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [dayEvents, setDayEvents] = useState<RoomEventData[]>([])
   
@@ -151,30 +153,9 @@ export function RoomBookingForm({ roomId, roomName, pricePerHour, tokensPerHour,
     e.preventDefault()
     if (!selectedDate) return
     
-    setIsSubmitting(true)
-
     // Combine date and time into dateTime format
     const dateTime = `${selectedDate}T${formData.time}`
-
-    try {
-      const response = await fetch("/api/booking-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          ...formData, 
-          dateTime,
-          room: roomId 
-        }),
-      })
-
-      if (response.ok) {
-        setSubmitted(true)
-      }
-    } catch (error) {
-      console.error("Error submitting booking:", error)
-    } finally {
-      setIsSubmitting(false)
-    }
+    await req.submit({ ...formData, dateTime, room: roomId })
   }
 
   if (submitted) {
@@ -191,7 +172,7 @@ export function RoomBookingForm({ roomId, roomName, pricePerHour, tokensPerHour,
             <Button
               variant="outline"
               onClick={() => {
-                setSubmitted(false)
+                req.setStage("form")
                 setSelectedDate(null)
                 setDayEvents([])
                 setFormData({
@@ -219,8 +200,22 @@ export function RoomBookingForm({ roomId, roomName, pricePerHour, tokensPerHour,
     )
   }
 
+  if (req.stage === "code") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Check your email</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <BookingCodeStep req={req} />
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
     <Card>
+      <MemberBookingFromRequest req={req} />
       <CardHeader>
         <CardTitle>Book the {roomName}</CardTitle>
         <CardDescription>
@@ -451,6 +446,7 @@ export function RoomBookingForm({ roomId, roomName, pricePerHour, tokensPerHour,
                   "Submit Booking Request"
                 )}
               </Button>
+              {req.error && <p className="text-sm text-destructive">{req.error}</p>}
             </>
           )}
           

@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useState, useEffect } from "react";
+import { BookingCodeStep, MemberBookingFromRequest, useBookingRequest } from "@/components/booking/use-booking-request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,8 +40,9 @@ export function BookingForm({
   preselectedRoomId,
   preselectedDate,
 }: BookingFormProps) {
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const req = useBookingRequest();
+  const isSubmitting = req.busy;
+  const submitted = req.stage === "sent";
   const [selectedRoomId, setSelectedRoomId] = useState(preselectedRoomId || "");
   const [formData, setFormData] = useState({
     name: "",
@@ -74,27 +76,11 @@ export function BookingForm({
     e.preventDefault();
     if (!selectedRoomId) return;
 
-    setIsSubmitting(true);
-
-    try {
-      const response = await fetch("/api/booking-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...formData, room: selectedRoomId }),
-      });
-
-      if (response.ok) {
-        setSubmitted(true);
-      }
-    } catch (error) {
-      console.error("Error submitting booking:", error);
-    } finally {
-      setIsSubmitting(false);
-    }
+    await req.submit({ ...formData, room: selectedRoomId });
   };
 
   const resetForm = () => {
-    setSubmitted(false);
+    req.setStage("form");
     setFormData({
       name: "",
       email: "",
@@ -135,8 +121,22 @@ export function BookingForm({
     );
   }
 
+  if (req.stage === "code") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Check your email</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <BookingCodeStep req={req} />
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
+      <MemberBookingFromRequest req={req} />
       <CardHeader>
         <CardTitle>Book a Room</CardTitle>
         <CardDescription>
@@ -411,6 +411,7 @@ export function BookingForm({
               "Submit Booking Request"
             )}
           </Button>
+          {req.error && <p className="text-sm text-destructive">{req.error}</p>}
         </form>
       </CardContent>
     </Card>
