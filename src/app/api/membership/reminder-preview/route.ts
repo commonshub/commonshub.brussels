@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "crypto"
 import { NextResponse } from "next/server"
 
 import { buildWelcomeEmail, sendWelcome } from "@/lib/membership-welcome"
@@ -8,13 +7,9 @@ import { buildVouchReminderEmail } from "@/lib/membership-application"
 import { dueReminders, dueVouchReminders, eventsForInvitation, loadVouchers, sendAccepted, sendPaymentReminder, sendReceived, sendVouchReminder } from "@/lib/membership-applications-store"
 import { bankCommunication, buildReminderEmail, GRACE_DAYS, sendReminder, signRenew, type ReminderReason } from "@/lib/membership-reminder"
 
-export const dynamic = "force-dynamic"
+import { isOperator } from "@/lib/operator"
 
-function isOperator(request: Request): boolean {
-  const secret = process.env.AUTH_SECRET
-  const given = request.headers.get("x-operator-secret") ?? ""
-  return !!secret && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret))
-}
+export const dynamic = "force-dynamic"
 
 /**
  * Preview, or send as a test, the membership reminder:
