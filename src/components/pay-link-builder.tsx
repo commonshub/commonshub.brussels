@@ -4,8 +4,6 @@ import { useEffect, useState } from "react"
 import QRCode from "qrcode"
 import { BankTransferDetails } from "@/components/bank-transfer-details"
 import { CopyLinkButton, CopyQrData } from "@/components/pay-copy"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { epcQrPayload } from "@/lib/bank-details"
 import { freeCommunication, parseAmount, structuredCommunication } from "@/lib/pay-link"
 
@@ -53,20 +51,15 @@ export function PayLinkBuilder() {
 
   return (
     <div className="mt-6 flex flex-col items-center gap-6 rounded-2xl border border-border bg-card p-6">
-      <div className="grid w-full max-w-md gap-4 sm:grid-cols-[8rem_1fr]">
-        <div className="space-y-1.5">
-          <Label htmlFor="pay-amount">Amount (€)</Label>
-          <Input id="pay-amount" inputMode="decimal" placeholder="50" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={!!amount.trim() && !value} />
-        </div>
-        <div className="min-w-0 space-y-1.5">
-          <Label htmlFor="pay-description">Description</Label>
-          <Input id="pay-description" placeholder="What it's for" maxLength={140} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
-        {amount.trim() && !value && <p className="text-sm text-destructive sm:col-span-2">An amount in euros, like 50 or 12.50.</p>}
-      </div>
       <div className="w-48 rounded-xl bg-white p-3" role="img" aria-label="QR code for your banking app, with every detail filled in" dangerouslySetInnerHTML={{ __html: qr }} />
       <CopyQrData payload={payload} />
-      <BankTransferDetails amountEur={value} message={message} structured={structured} appCopy={false} />
+      <BankTransferDetails
+        amountEur={value}
+        message={message}
+        structured={structured}
+        appCopy={false}
+        edit={{ amount, onAmount: setAmount, description, onDescription: setDescription, amountInvalid: !!amount.trim() && !value }}
+      />
       <div className="flex w-full max-w-md flex-col items-center gap-2 border-t border-border pt-4">
         <p className="w-full break-all text-center font-mono text-xs text-muted-foreground">commonshub.brussels{path}</p>
         <CopyLinkButton path={path} label="Copy the link to share" />

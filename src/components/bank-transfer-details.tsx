@@ -16,6 +16,7 @@ export function BankTransferDetails({
   frequency,
   structured,
   appCopy = true,
+  edit,
 }: {
   /** Transfer message; a page for one expense passes its own reference. */
   message?: string
@@ -27,19 +28,40 @@ export function BankTransferDetails({
   structured?: string
   /** The "Copy for banking app" button; /pay puts a small one under its QR code instead. */
   appCopy?: boolean
+  /** /pay without a link: the amount and the message are edited in their rows, as they will look (raw text as typed). */
+  edit?: { amount: string; onAmount: (v: string) => void; description: string; onDescription: (v: string) => void; amountInvalid?: boolean }
 } = {}) {
   const [copied, setCopied] = useState<string | null>(null)
 
-  const rows: { label: string; value: string; copyValue?: string }[] = [
+  const inputClass = "w-full min-w-0 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:underline focus-visible:decoration-primary focus-visible:underline-offset-4"
+  const rows: { label: string; value: string; copyValue?: string; input?: React.ReactNode }[] = [
     { label: "Beneficiary", value: BANK.beneficiary },
     { label: "IBAN", value: formatIban(BANK.iban), copyValue: BANK.iban },
     { label: "BIC", value: BANK.bic },
-    ...(amountEur
+    ...(edit
+      ? [{
+          label: "Amount",
+          value: amountEur ? `€${amountEur.toFixed(2)}` : "",
+          copyValue: amountEur ? amountEur.toFixed(2) : "",
+          input: (
+            <span className="flex items-baseline font-mono text-sm">
+              €
+              <input aria-label="Amount in euros" inputMode="decimal" placeholder="0.00" value={edit.amount} onChange={(e) => edit.onAmount(e.target.value)} aria-invalid={edit.amountInvalid} className={`${inputClass} ${edit.amountInvalid ? "text-destructive" : ""}`} />
+            </span>
+          ),
+        }]
+      : amountEur
       ? [{ label: "Amount", value: `€${amountEur.toFixed(2)}`, copyValue: amountEur.toFixed(2) }]
       : []),
     ...(frequency ? [{ label: "Frequency", value: frequency }] : []),
-    structured ? { label: "Structured communication", value: structured } : { label: "Message", value: message },
-  ].filter((row) => row.value)
+    edit
+      ? {
+          label: structured ? "Structured communication" : "Message",
+          value: structured ?? message,
+          input: <input aria-label="Message" placeholder="What it's for" maxLength={140} value={edit.description} onChange={(e) => edit.onDescription(e.target.value)} className={inputClass} />,
+        }
+      : structured ? { label: "Structured communication", value: structured } : { label: "Message", value: message },
+  ].filter((row) => row.value || row.input)
 
   const copy = async (key: string, text: string) => {
     try {
@@ -61,14 +83,14 @@ export function BankTransferDetails({
   return (
     <div className="w-full max-w-md flex flex-col gap-2 text-left">
       <dl className="flex flex-col divide-y divide-border rounded-md border border-border">
-        {rows.map(({ label, value, copyValue }) => (
+        {rows.map(({ label, value, copyValue, input }) => (
           <div key={label} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <dt className="text-xs uppercase tracking-wide text-muted-foreground">
                 {label}
               </dt>
               <dd className="font-mono text-sm text-foreground wrap-break-word">
-                {value}
+                {input ?? value}
               </dd>
             </div>
             <Button
