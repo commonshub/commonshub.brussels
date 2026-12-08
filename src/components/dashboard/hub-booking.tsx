@@ -166,6 +166,13 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   const [extras, setExtras] = useState<string[]>([])
   const [isPrivate, setIsPrivate] = useState(false)
   const [notes, setNotes] = useState("")
+  // Someone else's organisation (optional): invoiced to it, with its VAT number (looked up on VIES, then saved).
+  const [guestOrg, setGuestOrg] = useState("")
+  const [guestVat, setGuestVat] = useState("")
+  const [guestOrgSaved, setGuestOrgSaved] = useState<{ key: string; id: number } | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  // Which rooms are free for the chosen time, and their price (null: checking).
+  const [avail, setAvail] = useState<Record<string, { available: boolean; reason?: string; price?: number; eur?: EurQuote }> | null>(null)
 
   // Paying in euros
   const [currency, setCurrency] = useState<"tokens" | "eur">("tokens")
@@ -183,7 +190,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     post("options")
       .then((o: Options) => {
         setOptions(o)
-        setRoom((r) => r || roomSlugFor(prefill?.room, o.rooms) || o.rooms[0]?.slug || "")
+        setRoom((r) => r || roomSlugFor(prefill?.room, o.rooms) || (mode === "room" ? "" : o.rooms[0]?.slug) || "")
         setCoworkItem((c) => c ?? o.cowork.item?.id ?? o.cowork.items?.[0]?.id ?? null)
         // Booking a room for anyone: euros by default (tokens at checkout), and their organisations to pick from.
         if ((o.test || o.eurOnly || mode === "cowork-monthly" || mode === "room") && o.eur?.available) chooseCurrency("eur")
@@ -213,7 +220,71 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   useEffect(() => {
     if (mode === "room") setEndTime(plusHours(time, duration))
   }, [mode, time, duration])
-  const bookingNotes = mode === "room" ? roomNotes({ people, extras, isPrivate, notes }) : ""
+  const bookingNotes = mode === "room" ? roomNotes({ people, extras, isPrivate, notes: [forGuest && guestOrg.trim() ? `Guest's organisation: ${guestOrg.trim()}` : "", notes].filter(Boolean).join("\n") }) : ""
+
+  // "room": which rooms are free for the chosen day and times (asked again when they change).
+  useEffect(() => {
+    if (mode !== "room" || !options) return
+    if (!endTime || endTime <= time || !/:(00|30)$/.test(time) || !/:(00|30)$/.test(endTime)) return setAvail({})
+    let stale = false
+    setAvail(null)
+    const t = setTimeout(() => {
+      const span = { start: brusselsIso(date, time), end: brusselsIso(date, endTime) }
+      Promise.all(
+        options.rooms.map((r) =>
+          post("availability", { room: r.slug, ...span })
+            .then((a) => [r.slug, { available: !!a.available, reason: a.reason as string | undefined, price: a.price as number, eur: a.eur as EurQuote | undefined }] as const)
+            .catch((e: Error) => [r.slug, { available: false, reason: e.message }] as const),
+        ),
+      ).then((list) => !stale && setAvail(Object.fromEntries(list)))
+    }, 350)
+    return () => {
+      stale = true
+      clearTimeout(t)
+    }
+  }, [mode, options, date, time, endTime])
+  // The chosen room's price, from that check.
+  useEffect(() => {
+    if (mode !== "room") return
+    const a = avail?.[room]
+    setQuote(a?.available && a.price !== undefined ? { price: a.price, eur: a.eur } : null)
+  }, [mode, avail, room])
+
+  /** "Review order": everything checked (and someone else's organisation saved to invoice it), then the summary and payment. */
+  async function review() {
+    setError(null)
+    const org = guestOrg.trim()
+    if (forGuest && !guestName.trim()) return setError("What's your guest's name?")
+    if (forGuest && org && !guestVat.trim()) return setError("We need the VAT number of your guest's organisation to invoice it.")
+    if (forGuest && org && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(guestEmail.trim())) return setError("Give your guest's email: the invoice for their organisation goes there.")
+    if (!room) return setError("Choose a room.")
+    const a = avail?.[room]
+    if (!a) return setError("Still checking which rooms are free…")
+    if (!a.available) return setError(a.reason || "That room isn't free then: choose another one or another time.")
+    if (forGuest && org && euroPossible) {
+      const key = `${org}|${guestVat.trim()}|${guestEmail.trim()}`
+      if (guestOrgSaved?.key !== key) {
+        setBusy(true)
+        try {
+          const { result } = await post("vat", { vat: guestVat })
+          if (!result?.valid) throw new Error("That VAT number isn't valid on VIES (the EU's VAT check).")
+          const ad = result.address ?? {}
+          if (!ad.street || !ad.city) throw new Error("VIES has no address for that VAT number: add the organisation with “+ Add an organisation”, then book for it.")
+          const { org: saved } = (await post("org", { name: org, vat: guestVat, email: guestEmail.trim(), street: ad.street, zip: ad.zip ?? "", city: ad.city, country: ad.country ?? "BE", billing: "no" })) as { org: Org }
+          setOrgs((list) => [...(list ?? []).filter((o) => o.id !== saved.id), saved])
+          setGuestOrgSaved({ key, id: saved.id })
+          setOrgId(saved.id)
+        } catch (e) {
+          setBusy(false)
+          return setError((e as Error).message)
+        }
+        setBusy(false)
+      } else setOrgId(guestOrgSaved.id)
+    } else if (forGuest && !org && guestOrgSaved && orgId === guestOrgSaved.id) setOrgId(orgs?.find((o) => o.self)?.id ?? null)
+    setCredits(undefined)
+    setRequestId(crypto.randomUUID())
+    setReviewing(true)
+  }
 
   async function payEur(method: "card" | "later") {
     if (!org) return setView("orgs")
@@ -354,6 +425,154 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     )
   }
 
+  const field = (id: string, label: string, input: React.ReactNode, hint?: string) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {input}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  )
+  const forLabel = forGuest ? [guestName.trim(), guestOrg.trim() && `(${guestOrg.trim()})`].filter(Boolean).join(" ") : org?.self ? "Myself" : (org?.name ?? "")
+
+  /** "room": who it's for, when, which room, then the rest. */
+  const roomForm = (o: Options) => (
+    <>
+      <div className="space-y-1.5">
+        <Label>Book for</Label>
+        {orgs === null ? (
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        ) : (
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Book for">
+            {[...orgs.filter((x) => x.self), ...orgs.filter((x) => !x.self)].map((x) => {
+              const on = !forGuest && orgId === x.id
+              return (
+                <button key={x.id} type="button" role="radio" aria-checked={on} onClick={() => (setForGuest(false), setOrgId(x.id), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`rounded-xl border-2 px-3 py-1.5 text-left text-sm transition max-w-full ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}>
+                  <span className="block truncate font-medium text-foreground">{x.self ? "Myself" : x.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{x.self ? x.name : x.vat || "No VAT number"}</span>
+                </button>
+              )
+            })}
+            <button type="button" onClick={() => (setEditing(null), setView("org-edit"))} className="rounded-xl border-2 px-3 py-1.5 text-left text-sm transition border-dashed border-border font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground">
+              + Add an organisation
+            </button>
+            <button type="button" role="radio" aria-checked={forGuest} onClick={() => (setForGuest(true), setRequestId(crypto.randomUUID()))} className={`rounded-xl border-2 px-3 py-1.5 text-left text-sm transition font-medium ${forGuest ? "border-primary bg-primary/10 text-foreground" : "border-dashed border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}>
+              + Someone else
+            </button>
+          </div>
+        )}
+      </div>
+
+      {forGuest && (
+        <div className="space-y-3 rounded-xl bg-muted/50 p-3">
+          {field("guest-name", "Their name", <Input id="guest-name" value={guestName} maxLength={60} autoComplete="off" onChange={(e) => setGuestName(e.target.value)} />)}
+          {field(
+            "guest-email",
+            guestOrg.trim() ? "Their email" : "Their email (optional)",
+            <Input id="guest-email" type="email" value={guestEmail} maxLength={200} autoComplete="off" onChange={(e) => setGuestEmail(e.target.value)} />,
+            guestOrg.trim() ? "We send them the instructions to come in (you're in cc) and the invoice for their organisation." : "With an email, we send them the instructions to come in and cc you. Without, you get a link to share.",
+          )}
+          {field("guest-org", "Their organisation (optional)", <Input id="guest-org" value={guestOrg} maxLength={120} autoComplete="off" onChange={(e) => setGuestOrg(e.target.value)} />, guestOrg.trim() ? undefined : "Without one, we invoice you.")}
+          {guestOrg.trim() &&
+            field("guest-vat", "Its VAT number", <Input id="guest-vat" value={guestVat} maxLength={20} autoComplete="off" placeholder="e.g. BE0123456789" onChange={(e) => setGuestVat(e.target.value.toUpperCase())} />, "Needed to invoice the organisation.")}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">{field("date", "Date", <Input id="date" type="date" value={date} min={todayInBrussels()} onChange={(e) => (setDate(e.target.value), roomTimesChanged())} />)}</div>
+        {field("start", "From", <Input id="start" type="time" step={1800} value={time} onChange={(e) => (setTime(e.target.value), roomTimesChanged())} />)}
+        {field(
+          "duration",
+          "Duration",
+          <select id="duration" value={duration} onChange={(e) => (setDuration(Number(e.target.value)), roomTimesChanged())} className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm">
+            {DURATIONS.map((h) => (
+              <option key={h} value={h}>
+                {hoursText(h)}
+              </option>
+            ))}
+          </select>,
+        )}
+        <p className="col-span-2 -mt-1 text-xs text-muted-foreground">Until {endTime}</p>
+        <div className="col-span-2">{field("people", "Number of people", <Input id="people" type="number" inputMode="numeric" min={1} max={500} value={people} onChange={(e) => setPeople(e.target.value)} />)}</div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>Room</Label>
+        {avail === null ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Checking which rooms are free…
+          </p>
+        ) : (
+          <div className="grid gap-2" role="radiogroup" aria-label="Room">
+            {o.rooms.map((r) => {
+              const a = avail[r.slug]
+              const on = room === r.slug
+              const tooSmall = !!r.capacity && Number(people) > r.capacity
+              const cost = !a?.available ? null : inEur ? (a.eur ? `${eur(a.eur.total)} incl. VAT` : null) : a.price !== undefined ? tokens(a.price) : null
+              return (
+                <button key={r.slug} type="button" role="radio" aria-checked={on} disabled={!a?.available} onClick={() => (setRoom(r.slug), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`flex items-center justify-between gap-3 rounded-xl border-2 p-3 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}>
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-foreground">{r.name}</span>
+                    <span className={`block text-xs ${tooSmall ? "text-destructive" : "text-muted-foreground"}`}>{a && !a.available ? a.reason || "Not free then" : r.capacity ? `Up to ${r.capacity} people` : r.bookableFromNote || ""}</span>
+                  </span>
+                  {cost && <span className="shrink-0 text-right font-medium text-foreground">{cost}</span>}
+                </button>
+              )
+            })}
+            {!Object.keys(avail).length && <p className="text-sm text-muted-foreground">Rooms are booked by half hours: start on :00 or :30.</p>}
+          </div>
+        )}
+      </div>
+
+      {field("title", "What for", <Input id="title" value={title} maxLength={100} placeholder="e.g. Workshop" onChange={(e) => setTitle(e.target.value)} />)}
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Options</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {ROOM_OPTIONS.map((x) => (
+            <label key={x} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={extras.includes(x)} onChange={(e) => setExtras((l) => (e.target.checked ? [...l, x] : l.filter((y) => y !== x)))} className="h-4 w-4 accent-[var(--primary)]" />
+              {x}
+            </label>
+          ))}
+          <label className="col-span-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
+            Private event (not on the public calendar)
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">The options you select are charged separately, based on the number of people.</p>
+      </fieldset>
+      {field("notes", "Additional notes", <textarea id="notes" value={notes} maxLength={800} rows={3} onChange={(e) => setNotes(e.target.value)} placeholder="Anything we should know or prepare" className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm" />)}
+    </>
+  )
+
+  /** "room": what they're about to book, before paying. */
+  const roomReview = () => {
+    const rows: Array<[string, string]> = [
+      ["For", forLabel],
+      ["Room", roomInfo?.name ?? room],
+      ["When", whenText(brusselsIso(date, time), brusselsIso(date, endTime))],
+      ["People", people && Number(people) > 0 ? String(Number(people)) : ""],
+      ["What for", title.trim()],
+      ["Options", [...extras, isPrivate ? "Private event" : ""].filter(Boolean).join(", ")],
+      ["Notes", notes.trim()],
+    ]
+    return (
+      <>
+        <dl className="divide-y divide-border rounded-xl border border-border text-sm">
+          {rows
+            .filter(([, v]) => v)
+            .map(([k, v]) => (
+              <div key={k} className="flex gap-3 px-3 py-2">
+                <dt className="w-20 shrink-0 text-muted-foreground">{k}</dt>
+                <dd className="min-w-0 flex-1 whitespace-pre-line break-words text-foreground">{v}</dd>
+              </div>
+            ))}
+        </dl>
+        {extras.length > 0 && <p className="text-xs text-muted-foreground">The options are charged separately, based on the number of people.</p>}
+      </>
+    )
+  }
+
   return (
     <>
       <DialogHeader>
@@ -383,7 +602,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </div>
           )}
 
-          {!inEur && options.hasWallet === false && (mode !== "room" || quote) && <p className="text-sm text-destructive">You don&apos;t have a token wallet yet: ask Elinor on Discord to set one up.</p>}
+          {!inEur && options.hasWallet === false && (mode !== "room" || reviewing) && <p className="text-sm text-destructive">You don&apos;t have a token wallet yet: ask Elinor on Discord to set one up.</p>}
 
           {mode === "cowork-me" &&
             (coworkItems.length ? (
@@ -435,33 +654,12 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </div>
           )}
 
-          {mode === "room" && (
-            <div className="space-y-1.5">
-              <Label>Book for</Label>
-              {orgs === null ? (
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              ) : (
-                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Book for">
-                  {orgs.map((o) => {
-                    const on = !forGuest && orgId === o.id
-                    return (
-                      <button key={o.id} type="button" role="radio" aria-checked={on} onClick={() => (setForGuest(false), setOrgId(o.id), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`max-w-full truncate rounded-full border-2 px-3 py-1.5 text-sm font-medium transition ${on ? "border-primary bg-primary/10 text-foreground" : "border-border text-foreground hover:border-primary/60"}`}>
-                        {o.self ? "Myself" : o.name}
-                      </button>
-                    )
-                  })}
-                  <button type="button" onClick={() => (setEditing(null), setView("org-edit"))} className="rounded-full border-2 border-dashed border-border px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:border-primary/60 hover:text-foreground">
-                    + Add an organisation
-                  </button>
-                  <button type="button" role="radio" aria-checked={forGuest} onClick={() => (setForGuest(true), setRequestId(crypto.randomUUID()))} className={`rounded-full border-2 px-3 py-1.5 text-sm font-medium transition ${forGuest ? "border-primary bg-primary/10 text-foreground" : "border-dashed border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}>
-                    + Someone else
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
 
-          {isRoom && (
+          {mode === "room" && !reviewing && roomForm(options)}
+
+          {mode === "room" && reviewing && roomReview()}
+
+          {isRoom && mode !== "room" && (
             <div className="space-y-1.5">
               <Label htmlFor="room">Room</Label>
               <select
@@ -511,33 +709,6 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </>
           )}
 
-          {mode === "room" && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 space-y-1.5">
-                <Label htmlFor="people">Number of people</Label>
-                <Input id="people" type="number" inputMode="numeric" min={1} max={roomInfo?.capacity ?? 200} value={people} placeholder={roomInfo?.capacity ? `Up to ${roomInfo.capacity}` : undefined} onChange={(e) => setPeople(e.target.value)} />
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label htmlFor="date">Date</Label>
-                <Input id="date" type="date" value={date} min={todayInBrussels()} onChange={(e) => (setDate(e.target.value), roomTimesChanged())} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="start">From</Label>
-                <Input id="start" type="time" step={1800} value={time} onChange={(e) => (setTime(e.target.value), roomTimesChanged())} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="duration">Duration</Label>
-                <select id="duration" value={duration} onChange={(e) => (setDuration(Number(e.target.value)), roomTimesChanged())} className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm">
-                  {DURATIONS.map((h) => (
-                    <option key={h} value={h}>
-                      {hoursText(h)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className="col-span-2 -mt-1 text-xs text-muted-foreground">Until {endTime}</p>
-            </div>
-          )}
 
           {mode !== "cowork-me" && mode !== "cowork-monthly" && mode !== "room" && (
             <div className="grid grid-cols-2 gap-3">
@@ -558,38 +729,15 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </div>
           )}
 
-          {isRoom && (
+          {isRoom && mode !== "room" && (
             <div className="space-y-1.5">
               <Label htmlFor="title">What for</Label>
               <Input id="title" value={title} maxLength={100} placeholder={isGuest ? "e.g. Team meeting" : "e.g. Workshop"} onChange={(e) => setTitle(e.target.value)} />
             </div>
           )}
 
-          {mode === "room" && (
-            <>
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Options</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {ROOM_OPTIONS.map((o) => (
-                    <label key={o} className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={extras.includes(o)} onChange={(e) => setExtras((x) => (e.target.checked ? [...x, o] : x.filter((y) => y !== o)))} className="h-4 w-4 accent-[var(--primary)]" />
-                      {o}
-                    </label>
-                  ))}
-                  <label className="col-span-2 flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
-                    Private event (not on the public calendar)
-                  </label>
-                </div>
-              </fieldset>
-              <div className="space-y-1.5">
-                <Label htmlFor="notes">Additional notes</Label>
-                <textarea id="notes" value={notes} maxLength={800} rows={3} onChange={(e) => setNotes(e.target.value)} placeholder="Anything we should know or prepare" className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm" />
-              </div>
-            </>
-          )}
 
-          {isGuest && (
+          {isGuest && mode !== "room" && (
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="guest-name">Guest&apos;s name</Label>
@@ -603,7 +751,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </>
           )}
 
-          {mode === "room" && quote && euroPossible && !options.test && !options.eurOnly && (
+          {mode === "room" && reviewing && euroPossible && !options.test && !options.eurOnly && (
             <div className="space-y-1.5">
               <Label>Pay with</Label>
               <div className="grid grid-cols-2 rounded-full border border-border p-1 text-sm" role="radiogroup" aria-label="Pay with">
@@ -616,7 +764,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </div>
           )}
 
-          {inEur && eurQuote && (
+          {inEur && eurQuote && (mode !== "room" || reviewing) && (
             <>
               <EurSummary quote={eurQuote} label={eurLabel} />
               {/* Booking for themselves or an organisation: that's who we invoice. For someone else: they choose. */}
@@ -624,7 +772,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </>
           )}
 
-          {!inEur && price !== undefined && (
+          {!inEur && price !== undefined && (mode !== "room" || reviewing) && (
             <div className="rounded-xl bg-muted p-3 text-sm">
               <p className="font-semibold text-foreground">Cost: {tokens(price)}</p>
               {!enough && <p className="mt-1 text-destructive">You don&apos;t have enough tokens for this. You can /claim tokens for a contribution on Discord.</p>}
@@ -635,10 +783,14 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
           {error && <p className="text-sm text-destructive">{error}</p>}
 
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose} disabled={busy}>
-              Cancel
+            <Button variant="outline" onClick={mode === "room" && reviewing ? () => (setError(null), setReviewing(false)) : onClose} disabled={busy || payBusy !== null}>
+              {mode === "room" && reviewing ? "Back" : "Cancel"}
             </Button>
-            {isRoom && !quote ? (
+            {mode === "room" && !reviewing ? (
+              <Button onClick={review} disabled={busy || orgs === null}>
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Review order
+              </Button>
+            ) : isRoom && !quote ? (
               <Button onClick={checkRoom} disabled={busy || !room}>
                 {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Check availability
               </Button>
