@@ -29,8 +29,8 @@ export function ActionToggle({ icon, title, text, disabled, children }: { icon: 
     }
   }, [open])
   return (
-    <div ref={box} className={`relative h-full rounded-2xl border bg-card transition ${open ? "z-30 border-primary sm:rounded-b-none sm:border-b-transparent" : "border-border"}`}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex h-full w-full items-center gap-3 rounded-2xl p-4 text-left transition hover:bg-muted/60">
+    <div ref={box} className={`relative flex h-full flex-col rounded-2xl border bg-card transition ${open ? "z-30 border-primary sm:rounded-b-none sm:border-b-transparent" : "border-border"}`}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full flex-1 items-center gap-3 rounded-2xl p-4 text-left transition hover:bg-muted/60">
         {icon}
         <span className="min-w-0 flex-1 text-lg font-bold text-foreground">{title}</span>
         <ChevronDown className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
