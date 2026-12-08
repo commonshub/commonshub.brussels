@@ -1,13 +1,14 @@
 "use client";
 
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { CheckCircle, Loader2 } from "lucide-react";
 
 import { BookingCodeStep, MemberBookingFromRequest, useBookingRequest } from "@/components/booking/use-booking-request";
 import { Field, NotesField, overlaps, RoomChoice, RoomExtras, WhenFields, type RoomAvail } from "@/components/booking/room-fields";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TokenTerms } from "@/components/token-terms";
 import { brusselsIso, nextHalfHour, plusHours, todayInBrussels } from "@/lib/hub-booking";
@@ -51,6 +52,12 @@ export function BookingForm({ preselectedRoomId, preselectedDate }: BookingFormP
   const [isPrivate, setIsPrivate] = useState(false);
   const [notes, setNotes] = useState("");
   const endTime = plusHours(time, duration);
+  const codeStep = req.stage === "code";
+  const codeBox = useRef<HTMLDivElement>(null);
+  // The code step appears below the request: bring it into view.
+  useEffect(() => {
+    if (codeStep) codeBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [codeStep]);
   const selectedRoom = bookableRooms.find((r) => r.id === room);
 
   // Which rooms are free then: the public room calendars for that day.
@@ -116,23 +123,16 @@ export function BookingForm({ preselectedRoomId, preselectedDate }: BookingFormP
             <p className="text-green-700">
               Thank you for your booking request{selectedRoom && ` for the ${selectedRoom.name}`}. We&apos;ll get back to you shortly to confirm it.
             </p>
-            <Button variant="outline" onClick={() => req.setStage("form")}>
-              Make another booking
-            </Button>
+            <p className="text-green-700">Make the Commons Hub your home: become a member, steward this common space with us and get a 30% discount on your next booking.</p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button asChild>
+                <Link href="/apply">Apply</Link>
+              </Button>
+              <Button variant="outline" onClick={() => req.setStage("form")}>
+                Make another booking
+              </Button>
+            </div>
           </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (req.stage === "code") {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Check your email</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <BookingCodeStep req={req} />
         </CardContent>
       </Card>
     );
@@ -143,6 +143,8 @@ export function BookingForm({ preselectedRoomId, preselectedDate }: BookingFormP
       <MemberBookingFromRequest req={req} />
       <CardContent className="pt-6">
         <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Waiting for the code: the request stays in view, locked until they change their details. */}
+          <fieldset disabled={codeStep} className="min-w-0 space-y-5 disabled:opacity-70">
           <WhenFields date={date} time={time} duration={duration} endTime={endTime} people={people} onDate={setDate} onTime={setTime} onDuration={setDuration} onPeople={setPeople} />
 
           <RoomChoice
@@ -177,7 +179,9 @@ export function BookingForm({ preselectedRoomId, preselectedDate }: BookingFormP
 
           <RoomExtras extras={extras} onExtras={setExtras} isPrivate={isPrivate} onPrivate={setIsPrivate} />
           <NotesField value={notes} onChange={setNotes} />
+          </fieldset>
 
+          {!codeStep && (
           <Button type="submit" className="w-full cursor-pointer" disabled={req.busy || !room}>
             {req.busy ? (
               <>
@@ -188,9 +192,16 @@ export function BookingForm({ preselectedRoomId, preselectedDate }: BookingFormP
               "Send booking request"
             )}
           </Button>
-          {!room && avail && Object.keys(avail).length > 0 && <p className="text-center text-xs text-muted-foreground">Pick a room above.</p>}
-          {req.error && <p className="text-sm text-destructive">{req.error}</p>}
+          )}
+          {!codeStep && !room && avail && Object.keys(avail).length > 0 && <p className="text-center text-xs text-muted-foreground">Pick a room above.</p>}
+          {!codeStep && req.error && <p className="text-sm text-destructive">{req.error}</p>}
         </form>
+        {codeStep && (
+          <div ref={codeBox} className="mt-6 rounded-xl border border-primary bg-primary/5 p-4">
+            <h3 className="mb-3 font-semibold text-foreground">Check your email</h3>
+            <BookingCodeStep req={req} />
+          </div>
+        )}
       </CardContent>
     </Card>
   );

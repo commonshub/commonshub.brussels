@@ -5,6 +5,7 @@ import { signIn } from "next-auth/react"
 import { Loader2, Mail } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { CodeInput } from "@/components/ui/code-input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -56,10 +57,10 @@ function SignInFlow({ inline = false }: { inline?: boolean }) {
     }
   }
 
-  async function verify() {
+  async function verify(entered = code) {
     setError(null)
     setBusy(true)
-    const r = await signIn("email-code", { email, code, redirect: false }).catch(() => null)
+    const r = await signIn("email-code", { email, code: entered, redirect: false }).catch(() => null)
     setBusy(false)
     if (r && !r.error) window.location.reload()
     else setError("That code isn't right, or it has expired: ask for a new one.")
@@ -140,27 +141,13 @@ function SignInFlow({ inline = false }: { inline?: boolean }) {
           void verify()
         }}
       >
-        <div className="space-y-1.5">
-          <Label htmlFor="signin-code">Code</Label>
-          <Input
-            id="signin-code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9 ]{6,7}"
-            maxLength={7}
-            required
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ""))}
-            className="text-center font-mono text-2xl tracking-[0.4em]"
-            autoFocus
-          />
-        </div>
+        <CodeInput value={code} onChange={setCode} autoFocus disabled={busy} onComplete={(c) => void verify(c)} />
         {error && <p className="text-sm text-destructive">{error}</p>}
         <div className="flex justify-between gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => void sendCode()}>
             Send a new code
           </Button>
-          <Button type="submit" disabled={busy || code.replace(/\s/g, "").length !== 6}>
+          <Button type="submit" disabled={busy || code.length !== 6}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Sign in
           </Button>
         </div>

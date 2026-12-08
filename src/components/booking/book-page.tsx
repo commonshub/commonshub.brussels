@@ -63,7 +63,14 @@ export function BookPage({ signedIn, nonMember, room, date }: { signedIn: boolea
                   ) : (
                     <>
                       <SignInInline />
-                      <p className="mt-4 text-xs text-muted-foreground">Members and our customers book online right away, at their price. New here? Book as a guest: we&apos;ll get back to you.</p>
+                      <p className="mt-4 text-xs text-muted-foreground">Members and our customers book online right away, at their price.</p>
+                      <div className="mt-6 border-t border-border pt-5">
+                        <h2 className="text-lg font-semibold">Not a member yet?</h2>
+                        <p className="mt-1 text-sm text-muted-foreground">Make the Commons Hub your home! Apply to become a member, steward this common space with us and get a 30% discount on your bookings.</p>
+                        <Button asChild variant="outline" className="mt-3">
+                          <Link href="/apply">Apply</Link>
+                        </Button>
+                      </div>
                     </>
                   )}
                 </div>
