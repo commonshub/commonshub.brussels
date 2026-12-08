@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import QRCode from "qrcode"
 
 import { BankTransferDetails } from "@/components/bank-transfer-details"
+import { PayLinkBuilder } from "@/components/pay-link-builder"
 import { epcQrPayload } from "@/lib/bank-details"
 import { parsePayRequest } from "@/lib/pay-link"
 
@@ -14,11 +15,30 @@ export const metadata: Metadata = {
 /**
  * /pay?amount=100.50&communication=…: a bank transfer to the Commons Hub,
  * filled in from the link we send with an invoice (lib/pay-link.ts). Every
- * detail with a copy button, and a QR code for a banking app. Without an
- * amount, the payer fills it in.
+ * detail with a copy button, and a QR code for a banking app. Without any
+ * parameter, the amount and description are typed in, the QR code follows,
+ * and the address becomes the link to share (components/pay-link-builder.tsx).
  */
 export default async function PayPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { amount, structured, message } = parsePayRequest(await searchParams)
+  const params = await searchParams
+  if (!Object.values(params).some((v) => v !== undefined && v !== "")) {
+    return (
+      <div className="mx-auto max-w-xl px-4 pb-16 pt-12">
+        <h1 className="text-3xl font-extrabold text-foreground">Pay by bank transfer</h1>
+        <p className="mt-2 text-muted-foreground">
+          A transfer to the Commons Hub Brussels. Fill in the amount and what it&apos;s for: the QR code and the link update as you type, ready to share.
+        </p>
+        <PayLinkBuilder />
+        <p className="mt-4 text-sm text-muted-foreground">
+          Transfers take one or two working days. Questions?{" "}
+          <a href="mailto:hello@commonshub.brussels" className="text-primary underline">
+            hello@commonshub.brussels
+          </a>
+        </p>
+      </div>
+    )
+  }
+  const { amount, structured, message } = parsePayRequest(params)
   const qr = await QRCode.toString(epcQrPayload(amount ?? undefined, message, structured ?? undefined), { type: "svg", errorCorrectionLevel: "M", margin: 0 })
   const communication = structured ?? message
 
