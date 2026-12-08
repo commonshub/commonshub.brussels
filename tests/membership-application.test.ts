@@ -16,6 +16,7 @@ import {
   paymentUrlFor,
   spamReason,
   vouchersOf,
+  voucherDiscordIds,
   withoutEmail,
   type Application,
 } from "@/lib/membership-application"
@@ -98,6 +99,17 @@ describe("vouching by reacting on Discord", () => {
     // Signed by anyone else, a "discord" tag means nothing.
     expect(vouchersOf([{ ...onBehalf("2", "Miriam", 2), pubkey: "intruder" }], "abc123", links, () => true, site)).toEqual([])
     expect(onBehalf("2", "Miriam", 2).tags).toContainEqual(["t", "on-behalf"])
+  })
+
+  test("whose tokens are checked: members who reacted on Discord too, not only those with their own key (Empower-EU, Dec 2026)", () => {
+    const onBehalf = (discordId: string, name: string, at: number) => ({ ...buildVouch("abc123", "Ann", community, site, new Date(), { discordId, name }), pubkey: site, created_at: at })
+    const links = [{ discordId: "1", name: "Leen", keys: ["k1"], roles: [] }]
+    const events = [onBehalf("703", "Yasser", 1), { ...buildVouch("abc123", "Ann", community, site), pubkey: "k1", created_at: 2 }]
+    const ids = voucherDiscordIds(events, links, site)
+    expect(ids.sort()).toEqual(["1", "703"])
+    // The way loadVouchers uses it: only the ids looked up count as holding tokens.
+    expect(vouchersOf(events, "abc123", links, (d) => ids.includes(d), site).map((v) => v.name)).toEqual(["Yasser", "Leen"])
+    expect(voucherDiscordIds([{ ...onBehalf("9", "X", 1), pubkey: "intruder" }], links, site)).toEqual([])
   })
 })
 

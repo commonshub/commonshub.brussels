@@ -40,6 +40,7 @@ import {
   VOUCH_REMINDER_EVENTS_DAYS,
   paymentUrlFor,
   vouchersOf,
+  voucherDiscordIds,
   withVouchLine,
   withEmail,
   type Application,
@@ -112,7 +113,8 @@ export async function loadVouchers(ids: string[]): Promise<Map<string, Array<{ d
   const providers = [...new Set([siteIdentity()?.pubkey, coordinatorPubkey()].filter((p): p is string => !!p))]
   const attestations = authors.length ? await queryRelays({ kinds: [KIND_ATTESTATION], authors: providers, "#p": authors, limit: 500 }) : []
   const links = parseAttestations(attestations, providers)
-  const discordIds = [...new Set(links.filter((l) => l.keys.some((k) => authors.includes(k))).map((l) => l.discordId))]
+  // Members who vouched with their own key, and those who reacted ✅ on Discord (vouches the site signed for them).
+  const discordIds = voucherDiscordIds(events, links, siteIdentity()?.pubkey)
   const holders = new Set((await Promise.all(discordIds.map(async (d) => ((await hasTokens(d)) ? d : null)))).filter(Boolean))
   for (const id of ids) result.set(id, vouchersOf(events, id, links, (d) => holders.has(d), siteIdentity()?.pubkey))
   return result
