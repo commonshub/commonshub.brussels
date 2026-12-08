@@ -85,7 +85,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: true })
       }
       case "done": {
-        const people = await many(body.people)
+        // On /today: you, and whoever did it with you (`with`); on the tablet, who it picked.
+        const people = me ? [me, ...(await peopleFrom(body.with)).filter((p) => (p.discordId ? p.discordId !== me.discordId : p.name !== me.name))] : await many(body.people)
         if (!taskId || people.length === 0) return bad("Pick who did it")
         await markDone(taskId, people)
         return NextResponse.json({ ok: true })

@@ -8,7 +8,7 @@ import type React from "react"
 import { TabletBoard } from "@/components/tablet/tablet-board"
 import { getProxiedImageUrl } from "@/lib/image-proxy"
 import type { TabletData } from "@/lib/tablet-data"
-import { andList, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
+import { andList, orderTodos, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
 
 /**
  * "Today at the Commons Hub": who is in the space, what is on, who is on
@@ -41,7 +41,8 @@ type Mode = "tablet" | "me"
 type StewardTarget = Pick<HubEvent, "title" | "rooms" | "shift" | "reward"> & { eyebrow?: string }
 type Sheet =
   | { kind: "todo"; id: string }
-  | { kind: "done"; task: HubTask }
+  /** with: you marked it done already (on /today), now who did it with you. */
+  | { kind: "done"; task: HubTask; with?: boolean }
   | { kind: "claim"; task: HubTask }
   | { kind: "add"; title: string }
   | { kind: "contribution" }
@@ -346,36 +347,82 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
   )
 }
 
+// ── what an action changes on screen, shown before the server answers ──
+// Each is safe to apply twice (it runs again on every refresh until the server has it).
+
+type Op = (d: HubToday) => HubToday
+type Toast = { text: string; action?: { label: string; onClick: () => void }; error?: boolean }
+type Say = (text: string, action?: Toast["action"], error?: boolean) => void
+/** An action shown at once, sent in the background: keepOpen leaves the sheet open; onFail runs if it didn't go through. */
+type Optimistic = (op: Op, body: Record<string, unknown>, done: string, o?: { action?: Toast["action"]; keepOpen?: boolean; onFail?: () => void; id?: { current: string } }) => void
+
+const localId = () => `local-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+const isLocal = (id: string) => id.startsWith("local-")
+
+/** A new todo; id.current becomes the real id once the server has it. */
+function addOp(id: { current: string }, task: Omit<HubTask, "id">): Op {
+  return (d) => (d.todos.some((t) => t.id === id.current) || d.doneToday.some((t) => t.id === id.current) ? d : task.done ? { ...d, doneToday: [{ ...task, id: id.current }, ...d.doneToday] } : { ...d, todos: orderTodos([{ ...task, id: id.current }, ...d.todos], d.myTaskKey) })
+}
+
+function doneOp(taskId: string, names: string[]): Op {
+  return (d) => {
+    const task = d.todos.find((t) => t.id === taskId) ?? d.doneToday.find((t) => t.id === taskId)
+    if (!task) return d
+    const doneBy = [...task.doneBy, ...names.filter((n) => !task.doneBy.includes(n))]
+    const next = { ...task, done: true, doneAt: task.doneAt ?? Date.now(), doneBy }
+    return { ...d, todos: d.todos.filter((t) => t.id !== taskId), doneToday: [next, ...d.doneToday.filter((t) => t.id !== taskId)] }
+  }
+}
+
+function claimOp(taskId: string, name: string, key?: string): Op {
+  return (d) => ({ ...d, todos: orderTodos(d.todos.map((t) => (t.id === taskId ? { ...t, assignee: name, assigneeKey: key } : t)), d.myTaskKey) })
+}
+
+const deleteOp =
+  (taskId: string): Op =>
+  (d) => ({ ...d, todos: d.todos.filter((t) => t.id !== taskId), doneToday: d.doneToday.filter((t) => t.id !== taskId) })
+
+function commentOp(taskId: string, c: { by: string; text: string }): Op {
+  const id = localId()
+  const at = Date.now()
+  const add = (t: HubTask) => (t.id !== taskId || t.comments?.some((x) => x.id === id || (x.by === c.by && x.text === c.text)) ? t : { ...t, comments: [...(t.comments ?? []), { id, at, ...c }] })
+  return (d) => ({ ...d, todos: d.todos.map(add), doneToday: d.doneToday.map(add) })
+}
+
+function ToastBar({ toast, className, onAction }: { toast: Toast; className: string; onAction: () => void }) {
+  return (
+    <div role="status" className={`fixed inset-x-4 z-[60] mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-2xl px-5 py-4 text-center text-lg font-semibold text-white shadow-lg ${toast.error ? "bg-[#B83300]" : "bg-[#1E6B45]"} ${className}`}>
+      <span>{toast.text}</span>
+      {toast.action && (
+        <button type="button" onClick={onAction} className="press h-11 shrink-0 rounded-xl border-2 border-white/70 px-4 font-semibold">
+          {toast.action.label}
+        </button>
+      )}
+    </div>
+  )
+}
+
 // ── a todo, opened: its details (comments, as on tasklist.sh), take it, mark it done, delete it ──
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })
 
-function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: HubTask; data: HubToday; mode: Mode; me?: HubPerson; close: () => void; open: (s: Sheet) => void; act: (body: unknown, done: string) => Promise<string | null>; refresh: () => Promise<void> }) {
+function TodoSheet({ task, data, mode, me, close, open, optimistic, markMine }: { task: HubTask; data: HubToday; mode: Mode; me?: HubPerson; close: () => void; open: (s: Sheet) => void; optimistic: Optimistic; markMine: (t: HubTask) => void }) {
   const canAct = mode === "me" ? !!me : data.trusted
   const [text, setText] = useState("")
   const [by, setBy] = useState<HubPerson[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const comments = task.comments ?? []
   const mine = !!task.assigneeKey && task.assigneeKey === data.myTaskKey
 
-  async function comment() {
-    if (!text.trim()) return
-    setBusy(true)
-    setError(null)
-    const r = await post("/api/hub/action", { type: "comment", taskId: task.id, text, ...(mode === "tablet" && by[0] ? { by: by[0] } : {}) })
-    setBusy(false)
-    if (!r.ok) return setError(r.error ?? "Please try again")
+  function comment() {
+    const body = text.replace(/\r\n?/g, "\n").trim()
+    if (!body) return
+    const writer = me ?? (mode === "tablet" ? by[0] : undefined)
     setText("")
-    await refresh()
+    optimistic(commentOp(task.id, { by: writer?.name ?? "Someone at the hub", text: body }), { type: "comment", taskId: task.id, text: body, ...(mode === "tablet" && by[0] ? { by: by[0] } : {}) }, "Added, thank you!", { keepOpen: true, onFail: () => setText(body) })
   }
-  async function remove() {
-    setBusy(true)
-    setError(null)
-    const e = await act({ type: "delete", taskId: task.id }, `Deleted: “${task.title}”`)
-    setBusy(false)
-    if (e) setError(e)
+  function remove() {
+    optimistic(deleteOp(task.id), { type: "delete", taskId: task.id }, `Deleted: “${task.title}”`)
   }
 
   return (
@@ -389,14 +436,19 @@ function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: 
       {!task.done && canAct && (
         <div className="grid grid-cols-2 gap-2">
           {!task.assignee && (
-            <Chip selected={false} onClick={() => (me ? act({ type: "claim", taskId: task.id }, "It's yours, thank you!") : open({ kind: "claim", task }))}>
+            <Chip selected={false} onClick={() => (me ? optimistic(claimOp(task.id, me.name, data.myTaskKey), { type: "claim", taskId: task.id }, "It's yours, thank you!") : open({ kind: "claim", task }))}>
               I&apos;ll do it
             </Chip>
           )}
-          <Chip selected={false} onClick={() => (me ? act({ type: "done", taskId: task.id }, `Done, thank you! “${task.title}”`) : open({ kind: "done", task }))}>
+          <Chip selected={false} onClick={() => (me ? markMine(task) : open({ kind: "done", task }))}>
             Mark as done
           </Chip>
         </div>
+      )}
+      {task.done && canAct && (
+        <Chip selected={false} onClick={() => open({ kind: "done", task, with: mode === "me" })}>
+          {mode === "me" ? "Did it with someone? Add them" : "Add who else did it"}
+        </Chip>
       )}
 
       <div className="flex flex-col gap-3">
@@ -417,7 +469,7 @@ function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: 
             className="flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault()
-              void comment()
+              comment()
             }}
           >
             <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} rows={3} aria-label="Add details or a comment" placeholder="Add details or a comment" className="w-full rounded-2xl border-2 border-[#EFE2D8] p-3 text-lg outline-none focus:border-[#2B1E1C]" />
@@ -428,15 +480,13 @@ function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: 
               </>
             )}
             {text.trim() && (
-              <button type="submit" disabled={busy} className="press h-12 self-end rounded-xl bg-[#2B1E1C] px-5 font-semibold text-white disabled:opacity-50">
-                {busy ? "Adding…" : "Add"}
+              <button type="submit" className="press h-12 self-end rounded-xl bg-[#2B1E1C] px-5 font-semibold text-white">
+                Add
               </button>
             )}
           </form>
         )}
       </div>
-
-      {error && <p className="font-semibold text-[#B83300]">{error}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE2D8] pt-4">
         {mode === "me" ? (
@@ -453,8 +503,8 @@ function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: 
               <button type="button" onClick={() => setConfirmDelete(false)} className="press h-11 rounded-xl border-2 border-[#EFE2D8] px-4 font-semibold">
                 Keep it
               </button>
-              <button type="button" disabled={busy} onClick={() => void remove()} className="press h-11 rounded-xl bg-[#B83300] px-4 font-semibold text-white disabled:opacity-50">
-                {busy ? "Deleting…" : "Delete"}
+              <button type="button" onClick={remove} className="press h-11 rounded-xl bg-[#B83300] px-4 font-semibold text-white">
+                Delete
               </button>
             </div>
           ) : (
@@ -472,7 +522,7 @@ function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: 
 export function HubHome({ initial, mode, embedded = false }: { initial: HubToday; mode: Mode; embedded?: boolean }) {
   const [data, setData] = useState(initial)
   const [sheet, setSheet] = useState<Sheet | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
   const [newTodo, setNewTodo] = useState("")
   /** Focused in the same tap that opens a sheet, so the phone's keyboard comes up; the sheet's field then takes the focus. */
   const primer = useRef<HTMLInputElement>(null)
@@ -481,10 +531,20 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
   const canAct = mode === "me" ? !!me : data.trusted
   const lastTouch = useRef(Date.now())
 
+  /** What's shown before the server has it: applied again on top of every refresh until it does. */
+  const pending = useRef<Op[]>([])
+  /** Refreshes answer out of order: an older answer never replaces a newer one. */
+  const asked = useRef(0)
+  const shown = useRef(0)
   const refresh = useCallback(async () => {
+    const n = ++asked.current
     try {
       const res = await fetch("/api/hub/today", { cache: "no-store" })
-      if (res.ok) setData((await res.json()) as HubToday)
+      if (!res.ok || n < shown.current) return
+      const fresh = (await res.json()) as HubToday
+      if (n < shown.current) return
+      shown.current = n
+      setData(pending.current.reduce((d, op) => op(d), fresh))
     } catch {}
   }, [])
 
@@ -522,10 +582,33 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
 
-  const say = useCallback((text: string) => {
-    setToast(text)
-    setTimeout(() => setToast((t) => (t === text ? null : t)), 4000)
+  const say = useCallback<Say>((text, action, error) => {
+    const t: Toast = { text, action, error }
+    setToast(t)
+    setTimeout(() => setToast((x) => (x === t ? null : x)), action || error ? 8000 : 4000)
   }, [])
+
+  /** Show it now, send it in the background (the server keeps the event and pushes it to the relays). */
+  const optimistic = useCallback<Optimistic>(
+    (op, body, done, o = {}) => {
+      pending.current.push(op)
+      setData((d) => op(d))
+      if (!o.keepOpen) setSheet(null)
+      say(done, o.action)
+      void (async () => {
+        const r = await post("/api/hub/action", body)
+        if (r.ok && o.id && typeof r.taskId === "string") o.id.current = r.taskId
+        if (!r.ok) {
+          pending.current = pending.current.filter((x) => x !== op)
+          o.onFail?.()
+          say(`Not saved: ${r.error ?? "please try again"}`, undefined, true)
+        }
+        await refresh()
+        pending.current = pending.current.filter((x) => x !== op)
+      })()
+    },
+    [refresh, say],
+  )
 
   /** Run an action, then show the new state. */
   const act = useCallback(
@@ -557,6 +640,14 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
 
   const myVisit = me ? data.visitors.find((v) => samePerson(toPerson(v), me)) : undefined
   const meAsPerson = me ? toPerson(me) : undefined
+  /** On /today: done by you, at once, and then the option to say who did it with you. */
+  const markMine = useCallback(
+    (t: HubTask) => {
+      if (!me) return
+      optimistic(doneOp(t.id, [me.name]), { type: "done", taskId: t.id }, `Done, thank you! “${t.title}”`, { action: { label: "With someone?", onClick: () => (setToast(null), setSheet({ kind: "done", task: t, with: true })) } })
+    },
+    [me, optimistic],
+  )
 
   /** On /today, a member also checks in someone who came in with them (the door didn't see them), as on the tablet. */
   const checkOtherTile = mode === "me" && canAct && (
@@ -747,11 +838,12 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
               </li>
             )}
             {data.todos.map((t) => (
-              <li key={t.id} className="flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2">
+              // Just added, the server hasn't answered yet (a moment): shown, not actionable.
+              <li key={t.id} className={`flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2 ${isLocal(t.id) ? "pointer-events-none opacity-60" : ""}`}>
                 <button
                   type="button"
-                  disabled={!canAct}
-                  onClick={() => (meAsPerson ? act({ type: "done", taskId: t.id }, `Done, thank you! “${t.title}”`) : setSheet({ kind: "done", task: t }))}
+                  disabled={!canAct || isLocal(t.id)}
+                  onClick={() => (meAsPerson ? markMine(t) : setSheet({ kind: "done", task: t }))}
                   aria-label={`Mark “${t.title}” as done`}
                   className="h-9 w-9 shrink-0 rounded-lg border-[2.5px] border-[#8A857D] disabled:opacity-40"
                 />
@@ -763,7 +855,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
                   <span className="shrink-0 text-sm text-[#60514F]">{t.assigneeKey && t.assigneeKey === data.myTaskKey ? "You're on it" : `${t.assignee} is on it`}</span>
                 ) : (
                   canAct && (
-                    <button type="button" onClick={() => (meAsPerson ? act({ type: "claim", taskId: t.id }, "It's yours, thank you!") : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
+                    <button type="button" onClick={() => (meAsPerson ? optimistic(claimOp(t.id, meAsPerson.name, data.myTaskKey), { type: "claim", taskId: t.id }, "It's yours, thank you!") : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
                       I&apos;ll do it
                     </button>
                   )
@@ -773,7 +865,16 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
           </ul>
           {data.doneToday.length > 0 && (
             <p className="border-t border-[#EFE2D8] pt-3 text-[#1E5E3E]">
-              <strong>{plural(data.doneToday.length, "thing")} done today</strong> · {data.doneToday.map((t) => `${t.title}${t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}`).join(" · ")}
+              <strong>{plural(data.doneToday.length, "thing")} done today</strong>
+              {data.doneToday.map((t) => (
+                <span key={t.id}>
+                  {" · "}
+                  <button type="button" disabled={isLocal(t.id)} onClick={() => setSheet({ kind: "todo", id: t.id })} className="text-left hover:underline">
+                    {t.title}
+                    {t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}
+                  </button>
+                </span>
+              ))}
             </p>
           )}
           {mode === "me" && (
@@ -795,9 +896,12 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       close={() => setSheet(null)}
       open={setSheet}
       act={act}
+      optimistic={optimistic}
+      markMine={markMine}
       say={say}
       refresh={refresh}
       onAdded={() => setNewTodo("")}
+      onAddFailed={(title) => setNewTodo((t) => t || title)}
     />
   )
   const pressStyle = <style>{`.press{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform 80ms ease,filter 80ms ease}.press:active:not(:disabled){transform:scale(.96);filter:brightness(.9)}`}</style>
@@ -811,11 +915,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
         {todosCard}
         <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
         {pressStyle}
-        {toast && (
-          <div role="status" className="fixed inset-x-4 bottom-6 z-[60] mx-auto max-w-md rounded-2xl bg-[#1E6B45] px-5 py-4 text-center text-lg font-semibold text-white shadow-lg">
-            {toast}
-          </div>
-        )}
+        {toast && <ToastBar toast={toast} className="bottom-6" onAction={() => toast.action?.onClick()} />}
         {sheets}
       </div>
       </Embedded.Provider>
@@ -939,11 +1039,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
       {pressStyle}
 
-      {toast && (
-        <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto max-w-md rounded-2xl bg-[#1E6B45] px-5 py-4 text-center text-lg font-semibold text-white shadow-lg sm:bottom-40">
-          {toast}
-        </div>
-      )}
+      {toast && <ToastBar toast={toast} className="bottom-36 sm:bottom-40" onAction={() => toast.action?.onClick()} />}
 
       {welcome.arrivals.length > 0 && !sheet && (
         <Welcome
@@ -1228,11 +1324,17 @@ function Sheets({
   close,
   open,
   act,
+  optimistic,
+  markMine,
   say,
   refresh,
   onAdded,
+  onAddFailed,
 }: {
   onAdded: () => void
+  onAddFailed: (title: string) => void
+  optimistic: Optimistic
+  markMine: (t: HubTask) => void
   sheet: Sheet
   data: HubToday
   mode: Mode
@@ -1240,7 +1342,7 @@ function Sheets({
   close: () => void
   open: (s: Sheet) => void
   act: (body: unknown, done: string) => Promise<string | null>
-  say: (t: string) => void
+  say: Say
   refresh: () => Promise<void>
 }) {
   // A contribution or a thank-you closed by a tap beside it a moment ago: back as it was.
@@ -1272,7 +1374,7 @@ function Sheets({
     case "todo": {
       const task = data.todos.find((t) => t.id === sheet.id) ?? data.doneToday.find((t) => t.id === sheet.id)
       if (!task) return null
-      return <TodoSheet task={task} data={data} mode={mode} me={me} close={close} open={open} act={act} refresh={refresh} />
+      return <TodoSheet task={task} data={data} mode={mode} me={me} close={close} open={open} optimistic={optimistic} markMine={markMine} />
     }
     case "profile":
       return (
@@ -1292,17 +1394,30 @@ function Sheets({
         />
       )
 
-    case "done":
+    case "done": {
+      // On /today you did it (marked already, or marked now): who did it with you. On the tablet: who did it.
+      const withMe = mode === "me" && !!me
+      const others = withMe ? people.filter((p) => !samePerson(p, me!)) : people
+      const names = others.map((p) => p.name)
+      const label = withMe ? (names.length ? `Done with ${andList(names)}` : sheet.with ? "Pick who" : "Just me") : names.length ? `Done by ${andList(names)}` : "Pick who did it"
       return (
-        <Modal eyebrow="Mark as done" title={sheet.task.title} onClose={close}>
-          <h3 className="text-lg font-semibold">Who did it?</h3>
-          <PeoplePicker visitors={v} value={people} onChange={setPeople} multi label="People in the space today. Tap one or more." />
-          {err}
-          <Big tone="green" disabled={busy || people.length === 0} onClick={() => run({ type: "done", taskId: sheet.task.id, people }, `Thank you, ${andList(people.map((p) => p.name))}!`)}>
-            {people.length ? `Done by ${andList(people.map((p) => p.name))}` : "Pick who did it"}
+        <Modal eyebrow={sheet.with ? "Done ✓" : "Mark as done"} title={sheet.task.title} onClose={close}>
+          <h3 className="text-lg font-semibold">{withMe ? "Who did it with you?" : "Who did it?"}</h3>
+          <PeoplePicker visitors={withMe ? v.filter((x) => !samePerson(toPerson(x), me!)) : v} value={others} onChange={setPeople} multi label={withMe ? "Tap one or more, or type a name." : "People in the space today. Tap one or more."} />
+          <Big
+            tone="green"
+            disabled={withMe ? !!sheet.with && others.length === 0 : others.length === 0}
+            onClick={() =>
+              withMe
+                ? optimistic(doneOp(sheet.task.id, [me!.name, ...names]), { type: "done", taskId: sheet.task.id, with: others }, names.length ? `Thank you, you and ${andList(names)}!` : `Done, thank you! “${sheet.task.title}”`)
+                : optimistic(doneOp(sheet.task.id, names), { type: "done", taskId: sheet.task.id, people: others }, `Thank you, ${andList(names)}!`)
+            }
+          >
+            {label}
           </Big>
         </Modal>
       )
+    }
 
     case "claim":
       return (
@@ -1310,7 +1425,7 @@ function Sheets({
           <h3 className="text-lg font-semibold">Who are you?</h3>
           <PeoplePicker visitors={v} value={people} onChange={setPeople} label="People in the space today." />
           {err}
-          <Big disabled={busy || people.length === 0} onClick={() => run({ type: "claim", taskId: sheet.task.id, person: people[0] }, `It's yours, ${people[0]?.name}. Thank you!`)}>
+          <Big disabled={people.length === 0} onClick={() => optimistic(claimOp(sheet.task.id, people[0].name), { type: "claim", taskId: sheet.task.id, person: people[0] }, `It's yours, ${people[0]?.name}. Thank you!`)}>
             {people.length ? `${people[0].name} takes it` : "Pick your name"}
           </Big>
         </Modal>
@@ -1351,10 +1466,13 @@ function Sheets({
           )}
           {err}
           <Big
-            disabled={busy}
-            onClick={async () => {
-              const failed = await run({ type: "add", title: sheet.title, ...(by[0] ? { by: by[0] } : {}), ...(people[0] ? { assignee: people[0] } : {}) }, "Added to the list. Thank you!")
-              if (!failed) onAdded()
+            onClick={() => {
+              const id = { current: localId() }
+              const assignee = people[0]
+              const mineToo = mode === "me" && !!assignee && !!me && samePerson(assignee, me)
+              const task = { title: sheet.title, createdAt: Date.now(), createdBy: me?.name ?? by[0]?.name ?? "Someone at the hub", creatorKey: mode === "me" ? data.myTaskKey : undefined, comments: [], done: false, doneBy: [], ...(assignee ? { assignee: assignee.name, assigneeKey: mineToo ? data.myTaskKey : undefined } : {}) }
+              onAdded()
+              optimistic(addOp(id, task), { type: "add", title: sheet.title, ...(by[0] ? { by: by[0] } : {}), ...(assignee ? { assignee } : {}) }, "Added to the list. Thank you!", { id, onFail: () => onAddFailed(sheet.title) })
             }}
           >
             {people[0] ? `Add it, ${people[0].name} will do it` : "Add to the list"}
@@ -1421,8 +1539,16 @@ function Sheets({
             </Big>
           ) : (
             <Big
-              disabled={busy || title.trim().length < 3 || (mode === "tablet" && people.length === 0)}
-              onClick={() => run({ type: "contribution", title, ...(picked ? { taskId: picked.id } : {}), people, ...(minutes ? { minutes } : {}) }, "Recorded. Thank you for contributing!")}
+              disabled={title.trim().length < 3 || (mode === "tablet" && people.length === 0)}
+              onClick={() => {
+                const body = { type: "contribution", title, ...(picked ? { taskId: picked.id } : {}), people, ...(minutes ? { minutes } : {}) }
+                const names = me ? [me.name] : people.map((p) => p.name)
+                const time = minutes ? (minutes >= 60 ? ` (${+(minutes / 60).toFixed(1)} h)` : ` (${Math.round(minutes)} min)`) : ""
+                const id = { current: localId() }
+                const now = Date.now()
+                const op = picked ? doneOp(picked.id, names) : addOp(id, { title: `${title.trim()}${time}`, createdAt: now, createdBy: names[0], comments: [], done: true, doneAt: now, doneBy: names })
+                optimistic(op, body, "Recorded. Thank you for contributing!", { id })
+              }}
             >
               {mode === "tablet" && people.length === 0 ? "Pick who did it" : "Record it"}
             </Big>
