@@ -25,12 +25,12 @@ export const LANGS: Array<[Lang, string]> = [
   ["nl_BE", "Nederlands"],
 ]
 /** contact: the company Odoo has them as a contact of (not editable here). existing: saved as new but already in Odoo (same VAT number), linked with the details Odoo has. */
-export type Org = { id: number; name: string; vat: string | null; email: string | null; address: Address; billing: (Address & { id: number }) | null; self?: boolean; lang?: Lang; existing?: boolean; contact?: boolean }
+export type Org = { id: number; name: string; vat: string | null; email: string | null; address: Address; billing: (Address & { id: number }) | null; self?: boolean; lang?: Lang; existing?: boolean; contact?: boolean; person?: { id: number; name: string; email: string } }
 export type EurQuote = { untaxed: number; vat: number; total: number; discount: number; lines: Array<{ label: string; quantity: number; unitPrice: number; discount: number }> }
 
 export const eur = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR" }).format(n)
 
-async function post(action: string, body: Record<string, unknown> = {}) {
+export async function post(action: string, body: Record<string, unknown> = {}) {
   const res = await fetch(`/api/hub/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
   const data = await res.json().catch(() => ({ ok: false, error: "Something went wrong, please try again." }))
   if (!res.ok || !data.ok) throw new Error(data.error || "Something went wrong, please try again.")

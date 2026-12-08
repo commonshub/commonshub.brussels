@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { brusselsIso, icsFor, nextHalfHour, plusHours, roomNotes, todayInBrussels, nowTimeInBrussels, whenText } from "@/lib/hub-booking"
 import type { BotInvoice } from "@/lib/invoice-payment"
+import { PartnerDialog } from "@/components/booking/partner-dialog"
 import { DURATIONS, NotesField, RoomChoice, RoomExtras, WhenFields } from "@/components/booking/room-fields"
 import { eur, EurSummary, type EurQuote, InvoiceConfirmation, InvoiceToRow, loadOrgs, type Org, OrgForm, OrgPicker, PayChoice } from "@/components/dashboard/euro-payment"
 
@@ -152,8 +153,9 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   const [coworkItem, setCoworkItem] = useState<string | null>(null)
   // Unlimited coworking: monthly by card, or a year at once by bank transfer (two months free).
   const [period, setPeriod] = useState<"month" | "year">("month")
-  // Booking a room for anyone ("room"): someone else, or one of their organisations (orgId); how many, how long, options, notes.
-  const [forGuest, setForGuest] = useState(false)
+  // Booking a room for anyone ("room"): themselves, one of their organisations, or someone they added (personId, with orgId: who we invoice); how many, how long, options, notes.
+  const [personId, setPersonId] = useState<number | null>(null)
+  const [adding, setAdding] = useState(false)
   const [people, setPeople] = useState("")
   const [duration, setDuration] = useState(() => {
     // From a public form's start and end: the nearest duration we offer.
@@ -165,10 +167,6 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   const [extras, setExtras] = useState<string[]>([])
   const [isPrivate, setIsPrivate] = useState(false)
   const [notes, setNotes] = useState("")
-  // Someone else's organisation (optional): invoiced to it, with its VAT number (looked up on VIES, then saved).
-  const [guestOrg, setGuestOrg] = useState("")
-  const [guestVat, setGuestVat] = useState("")
-  const [guestOrgSaved, setGuestOrgSaved] = useState<{ key: string; id: number } | null>(null)
   const [reviewing, setReviewing] = useState(false)
   // Which rooms are free for the chosen time, and their price (null: checking).
   const [avail, setAvail] = useState<Record<string, { available: boolean; reason?: string; price?: number; eur?: EurQuote }> | null>(null)
@@ -198,7 +196,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
       .catch((e: Error) => setError(e.message))
   }, [])
 
-  const isGuest = mode === "room" ? forGuest : mode.endsWith("guest")
+  const isGuest = mode === "room" ? personId !== null : mode.endsWith("guest")
   const isRoom = mode.startsWith("room")
   const euroPossible = !!options?.eur?.available && mode !== "cowork-guest"
   const inEur = euroPossible && currency === "eur"
@@ -218,13 +216,24 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   function gotOrgs(list: Org[]) {
     setOrgs(list)
     // Booking a room for anyone starts with themselves; paying in euros otherwise with their organisation.
-    setOrgId((id) => id ?? (mode === "room" ? (list.find((o) => o.self) ?? list[0]) : (list.find((o) => !o.self) ?? list[0]))?.id ?? null)
+    if (mode === "room") {
+      if (orgId === null) choose(list.find((o) => o.self) ?? list.find((o) => !o.person) ?? list[0] ?? null)
+    } else setOrgId((id) => id ?? (list.find((o) => !o.self && !o.person) ?? list.find((o) => !o.person))?.id ?? null)
+  }
+  /** "room": book for this entry (themselves, an organisation, or someone they added: then they're the guest). */
+  function choose(x: Org | null) {
+    setOrgId(x?.id ?? null)
+    setPersonId(x?.person?.id ?? null)
+    setGuestName(x?.person?.name ?? "")
+    setGuestEmail(x?.person?.email ?? "")
+    setCredits(undefined)
+    setRequestId(crypto.randomUUID())
   }
   // "room": the end follows the start and the duration.
   useEffect(() => {
     if (mode === "room") setEndTime(plusHours(time, duration))
   }, [mode, time, duration])
-  const bookingNotes = mode === "room" ? roomNotes({ people, extras, isPrivate, notes: [forGuest && guestOrg.trim() ? `Guest's organisation: ${guestOrg.trim()}` : "", notes].filter(Boolean).join("\n") }) : ""
+  const bookingNotes = mode === "room" ? roomNotes({ people, extras, isPrivate, notes }) : ""
 
   // "room": which rooms are free for the chosen day and times (asked again when they change).
   useEffect(() => {
@@ -254,37 +263,13 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     setQuote(a?.available && a.price !== undefined ? { price: a.price, eur: a.eur } : null)
   }, [mode, avail, room])
 
-  /** "Review order": everything checked (and someone else's organisation saved to invoice it), then the summary and payment. */
-  async function review() {
+  /** "Review order": everything checked, then the summary and payment. */
+  function review() {
     setError(null)
-    const org = guestOrg.trim()
-    if (forGuest && !guestName.trim()) return setError("What's your guest's name?")
-    if (forGuest && org && !guestVat.trim()) return setError("We need the VAT number of your guest's organisation to invoice it.")
-    if (forGuest && org && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(guestEmail.trim())) return setError("Give your guest's email: the invoice for their organisation goes there.")
     if (!room) return setError("Choose a room.")
     const a = avail?.[room]
     if (!a) return setError("Still checking which rooms are free…")
     if (!a.available) return setError(a.reason || "That room isn't free then: choose another one or another time.")
-    if (forGuest && org && euroPossible) {
-      const key = `${org}|${guestVat.trim()}|${guestEmail.trim()}`
-      if (guestOrgSaved?.key !== key) {
-        setBusy(true)
-        try {
-          const { result } = await post("vat", { vat: guestVat })
-          if (!result?.valid) throw new Error("That VAT number isn't valid on VIES (the EU's VAT check).")
-          const ad = result.address ?? {}
-          if (!ad.street || !ad.city) throw new Error("VIES has no address for that VAT number: add the organisation with “+ Add an organisation”, then book for it.")
-          const { org: saved } = (await post("org", { name: org, vat: guestVat, email: guestEmail.trim(), street: ad.street, zip: ad.zip ?? "", city: ad.city, country: ad.country ?? "BE", billing: "no" })) as { org: Org }
-          setOrgs((list) => [...(list ?? []).filter((o) => o.id !== saved.id), saved])
-          setGuestOrgSaved({ key, id: saved.id })
-          setOrgId(saved.id)
-        } catch (e) {
-          setBusy(false)
-          return setError((e as Error).message)
-        }
-        setBusy(false)
-      } else setOrgId(guestOrgSaved.id)
-    } else if (forGuest && !org && guestOrgSaved && orgId === guestOrgSaved.id) setOrgId(orgs?.find((o) => o.self)?.id ?? null)
     setCredits(undefined)
     setRequestId(crypto.randomUUID())
     setReviewing(true)
@@ -380,7 +365,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   if (view === "orgs" && orgs)
     return (
       <OrgPicker
-        orgs={orgs}
+        orgs={invoiceOrgs(orgs)}
         selected={orgId}
         onPick={setOrgId}
         onEdit={(o) => (setEditing(o), setView("org-edit"))}
@@ -436,7 +421,9 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   )
-  const forLabel = forGuest ? [guestName.trim(), guestOrg.trim() && `(${guestOrg.trim()})`].filter(Boolean).join(" ") : org?.self ? "Myself" : (org?.name ?? "")
+  const chosen = orgs?.find((o) => o.id === orgId && (o.person?.id ?? null) === personId) ?? null
+  const isIndividual = (o: Org) => !!o.person && o.person.id === o.id
+  const forLabel = chosen?.person ? (isIndividual(chosen) ? chosen.person.name : `${chosen.person.name} (${chosen.name})`) : chosen?.self ? "Myself" : (chosen?.name ?? "")
 
   /** "room": who it's for, when, which room, then the rest. */
   const roomForm = (o: Options) => (
@@ -452,39 +439,31 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : (
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Book for">
-            {[...orgs.filter((x) => x.self), ...orgs.filter((x) => !x.self)].map((x) => {
-              const on = !forGuest && orgId === x.id
+            {[...orgs.filter((x) => x.self), ...orgs.filter((x) => !x.self && !x.person), ...orgs.filter((x) => x.person)].map((x) => {
+              const on = orgId === x.id && personId === (x.person?.id ?? null)
+              const [line1, line2] = x.self ? ["Myself", x.name] : x.person ? [x.person.name, isIndividual(x) ? x.person.email : x.name] : [x.name, x.vat || "No VAT number"]
               return (
-                <button key={x.id} type="button" role="radio" aria-checked={on} onClick={() => (setForGuest(false), setOrgId(x.id), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`rounded-xl border-2 px-3 py-1.5 text-left text-sm transition max-w-full ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}>
-                  <span className="block truncate font-medium text-foreground">{x.self ? "Myself" : x.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{x.self ? x.name : x.vat || "No VAT number"}</span>
+                <button key={`${x.id}:${x.person?.id ?? ""}`} type="button" role="radio" aria-checked={on} onClick={() => choose(x)} className={`max-w-full rounded-xl border-2 px-3 py-1.5 text-left text-sm transition ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}>
+                  <span className="block truncate font-medium text-foreground">{line1}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{line2}</span>
                 </button>
               )
             })}
-            <button type="button" onClick={() => (setEditing(null), setView("org-edit"))} className="rounded-xl border-2 px-3 py-1.5 text-left text-sm transition border-dashed border-border font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground">
-              + Add an organisation
-            </button>
-            <button type="button" role="radio" aria-checked={forGuest} onClick={() => (setForGuest(true), setRequestId(crypto.randomUUID()))} className={`rounded-xl border-2 px-3 py-1.5 text-left text-sm transition font-medium ${forGuest ? "border-primary bg-primary/10 text-foreground" : "border-dashed border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}>
-              + Someone else
+            <button type="button" aria-label="Book for someone else or another organisation" title="Someone else or another organisation" onClick={() => setAdding(true)} className="min-w-12 rounded-xl border-2 border-dashed border-border px-3 text-xl font-medium text-muted-foreground transition hover:border-primary/60 hover:text-foreground">
+              +
             </button>
           </div>
         )}
+        <PartnerDialog
+          open={adding}
+          onOpenChange={setAdding}
+          onSaved={(saved) => {
+            const same = (o: Org) => o.id === saved.id && ((o.person?.id ?? null) === (saved.person?.id ?? null) || !o.person)
+            setOrgs((list) => [...(list ?? []).filter((o) => !same(o)), saved])
+            choose(saved)
+          }}
+        />
       </div>
-
-      {forGuest && (
-        <div className="space-y-3 rounded-xl bg-muted/50 p-3">
-          {field("guest-name", "Their name", <Input id="guest-name" value={guestName} maxLength={60} autoComplete="off" onChange={(e) => setGuestName(e.target.value)} />)}
-          {field(
-            "guest-email",
-            guestOrg.trim() ? "Their email" : "Their email (optional)",
-            <Input id="guest-email" type="email" value={guestEmail} maxLength={200} autoComplete="off" onChange={(e) => setGuestEmail(e.target.value)} />,
-            guestOrg.trim() ? "We send them the instructions to come in (you're in cc) and the invoice for their organisation." : "With an email, we send them the instructions to come in and cc you. Without, you get a link to share.",
-          )}
-          {field("guest-org", "Their organisation (optional)", <Input id="guest-org" value={guestOrg} maxLength={120} autoComplete="off" onChange={(e) => setGuestOrg(e.target.value)} />, guestOrg.trim() ? undefined : "Without one, we invoice you.")}
-          {guestOrg.trim() &&
-            field("guest-vat", "Its VAT number", <Input id="guest-vat" value={guestVat} maxLength={20} autoComplete="off" placeholder="e.g. BE0123456789" onChange={(e) => setGuestVat(e.target.value.toUpperCase())} />, "Needed to invoice the organisation.")}
-        </div>
-      )}
 
       <WhenFields
         date={date}
@@ -740,7 +719,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             <>
               <EurSummary quote={eurQuote} label={eurLabel} />
               {/* Booking for themselves or an organisation: that's who we invoice. For someone else: they choose. */}
-              {(mode !== "room" || isGuest) && <InvoiceToRow org={org} onClick={() => orgs && setView("orgs")} />}
+              {mode !== "room" && <InvoiceToRow org={org} onClick={() => orgs && setView("orgs")} />}
             </>
           )}
 
@@ -922,4 +901,13 @@ function EurPrice({ q }: { q: EurQuote }) {
       {q.discount > 0 && <span className="block text-xs font-normal text-muted-foreground">members −{q.discount}%</span>}
     </span>
   )
+}
+
+/** Who can be invoiced, once each: the organisations (also those listed through someone booked for), not the people. */
+function invoiceOrgs(list: Org[]): Org[] {
+  const seen = new Set<number>()
+  return list
+    .filter((o) => !(o.person && o.person.id === o.id))
+    .map(({ person: _person, ...o }) => o)
+    .filter((o) => !seen.has(o.id) && (seen.add(o.id), true))
 }
