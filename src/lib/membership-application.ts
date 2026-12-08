@@ -242,6 +242,17 @@ export function buildVouch(id: string, name: string, community: Community, siteP
 const tagOf = (e: SignedLike, name: string) => e.tags.find((t) => t[0] === name)?.[1]
 
 /**
+ * The Discord members behind these vouches, whose tokens decide whether they count: the members
+ * whose own keys signed them (attested), and those the site vouched for after a ✅ on Discord.
+ */
+export function voucherDiscordIds(events: SignedLike[], links: MemberLink[], sitePubkey?: string): string[] {
+  const authors = new Set(events.map((e) => e.pubkey))
+  const signed = links.filter((l) => l.keys.some((k) => authors.has(k))).map((l) => l.discordId)
+  const onBehalf = sitePubkey ? events.filter((e) => e.pubkey === sitePubkey).map((e) => tagOf(e, "discord")).filter((d): d is string => !!d) : []
+  return [...new Set([...signed, ...onBehalf])]
+}
+
+/**
  * Who vouched for an application: one per Discord member (their keys are
  * attested by the site), oldest first, only members who hold tokens.
  */
