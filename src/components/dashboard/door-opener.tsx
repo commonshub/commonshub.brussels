@@ -24,7 +24,8 @@ type State = { step: "idle" } | { step: "knocking" } | { step: "open"; visitors:
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Brussels", hour: "2-digit", minute: "2-digit" })
 
-export function DoorOpener({ name, demo, refresh }: { name: string; demo?: { visitors: DoorVisitor[]; fail?: boolean }; refresh?: boolean }) {
+/** `compact`: as tall as the dashboard's folding tiles (Cowork, Book a room) beside it: one line, no address. */
+export function DoorOpener({ name, demo, refresh, compact }: { name: string; demo?: { visitors: DoorVisitor[]; fail?: boolean }; refresh?: boolean; compact?: boolean }) {
   const [state, setState] = useState<State>({ step: "idle" })
   const router = useRouter()
 
@@ -58,14 +59,14 @@ export function DoorOpener({ name, demo, refresh }: { name: string; demo?: { vis
     <>
       <style>{CSS}</style>
       <form action="/api/door/open" method="post" onSubmit={open} className="h-full">
-        <button type="submit" disabled={busy} className="flex h-full w-full items-center gap-4 rounded-2xl bg-primary p-5 text-left text-primary-foreground shadow-sm transition hover:opacity-90 disabled:opacity-90">
+        <button type="submit" disabled={busy} className={`flex h-full w-full items-center rounded-2xl bg-primary text-left ${compact ? "gap-3 border border-primary p-4" : "gap-4 p-5"} text-primary-foreground shadow-sm transition hover:opacity-90 disabled:opacity-90`}>
           <span className="relative shrink-0">
             {opened && <span className="door-ring absolute inset-0 rounded-full" aria-hidden />}
-            <Icon key={state.step} className={`h-8 w-8 ${busy ? "door-knock" : opened ? "door-swing" : state.step === "stuck" ? "door-stuck" : ""}`} />
+            <Icon key={state.step} className={`${compact ? "h-6 w-6" : "h-8 w-8"} ${busy ? "door-knock" : opened ? "door-swing" : state.step === "stuck" ? "door-stuck" : ""}`} />
           </span>
           <span>
             <span className="block text-lg font-bold">{opened ? "Door open, come in!" : busy ? "Knock knock…" : state.step === "stuck" ? "The door didn't open" : "Open the door"}</span>
-            <span className="block text-sm opacity-90">{opened ? "Give it a push · tap to open it again" : state.step === "stuck" ? "Tap to try again" : "Rue de la Madeleine 51"}</span>
+            <span className={`${compact && !opened && state.step !== "stuck" ? "sr-only" : "block"} text-sm opacity-90`}>{opened ? "Give it a push · tap to open it again" : state.step === "stuck" ? "Tap to try again" : "Rue de la Madeleine 51"}</span>
           </span>
         </button>
       </form>

@@ -3,19 +3,18 @@ import { signedInMember } from "@/lib/hub-access"
 import { loadHubToday } from "@/lib/hub-today"
 import Link from "next/link"
 import { Suspense } from "react"
-import { ArrowRight, CalendarDays, Eye, Hand, MapPin, Presentation, UserRound } from "lucide-react"
+import { ArrowRight, CalendarDays, Eye, Hand, Lock, MapPin, Presentation, UserRound } from "lucide-react"
 
 import { Logo } from "@/components/logo"
 import { ActionToggle } from "@/components/dashboard/action-toggle"
 import { AddEmailCard } from "@/components/dashboard/add-email"
 import { CoworkBox } from "@/components/dashboard/cowork-box"
-import { HubAccess, lockedReason } from "@/components/dashboard/hub-access"
+import { DoorTile, ElinorCard, lockedReason } from "@/components/dashboard/hub-access"
 import { UnpaidInvoices } from "@/components/dashboard/unpaid-invoices"
 import { LatestTransactions } from "@/components/dashboard/latest-transactions"
 import { HubBookingButton } from "@/components/dashboard/hub-booking"
 import { MyBookings } from "@/components/dashboard/my-bookings"
 import { MyOrganisations } from "@/components/dashboard/my-organisations"
-import { TodayAtTheHub } from "@/components/dashboard/today-at-the-hub"
 import { NextShiftCard, SignUpForShift } from "@/components/dashboard/next-shift"
 import { MembershipPlanCard } from "@/components/dashboard/membership-plan"
 import { UpcomingEvents } from "@/components/dashboard/upcoming-events"
@@ -24,7 +23,7 @@ import { findPlan } from "@/lib/member-plan"
 import { isUnpaid } from "@/lib/membership-standing"
 import { callTokenBot } from "@/lib/token-bot"
 import { chbPubkey, needsEmail } from "@/lib/partner-email"
-import { isApplicationsConfigured, listApplications } from "@/lib/membership-applications-store"
+import { isApplicationsConfigured, listApplications, loadVouchers } from "@/lib/membership-applications-store"
 import settings from "@/settings/settings.json"
 
 
@@ -40,13 +39,15 @@ type User = { discordId: string; username: string; email?: string | null; avatar
  * Their token balance is in the header.
  */
 /** /today's "On shift today" and "To do", for the member signed in. */
-async function HubCards() {
+async function HubCards({ readOnly }: { readOnly?: boolean }) {
+  // Someone else's dashboard (view-as): /today's data is the viewer's, not theirs.
+  if (readOnly) return null
   const me = await signedInMember()
   if (!me) return null
   const today = await loadHubToday({ trusted: true, me }).catch(() => null)
   if (!today) return null
   return (
-    <div className="mt-4">
+    <div className="mt-6">
       <HubHome initial={today} mode="me" embedded />
     </div>
   )
@@ -55,6 +56,7 @@ async function HubCards() {
 export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid?: string; viewAs?: { by: string } }) {
   const { plan, candidate } = await findPlan(user)
   const readOnly = !!viewAs
+  const locked = isUnpaid(plan) ? lockedReason("ended", viewAs ? "they" : "you") : null
   const avatar = user.avatar ? (user.avatar.startsWith("http") ? user.avatar : `https://cdn.discordapp.com/avatars/${user.discordId}/${user.avatar}.png?size=96`) : null
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10 pt-10 sm:px-6">
@@ -72,25 +74,10 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
       <h1 className="text-3xl font-extrabold text-foreground sm:text-4xl">Hi {user.username}</h1>
       <p className="mt-1 text-muted-foreground">Welcome home.</p>
 
-      {/* Their Discord member role lets them in; a membership that's clearly no longer paid locks it. */}
-      <HubAccess name={user.username} readOnly={readOnly} locked={isUnpaid(plan) ? lockedReason("ended", viewAs ? "they" : "you") : null} />
-      <Suspense fallback={null}>
-        <UnpaidInvoices who={user.discordId} readOnly={readOnly} />
-      </Suspense>
-
-      <Suspense fallback={<div className="mt-6 h-32 animate-pulse rounded-2xl bg-muted" />}>
-        <TodayAtTheHub me={{ username: user.username, avatar }} />
-      </Suspense>
-
-      {/* Today's shifts and the todos, the same cards and actions as /today (their own dashboard only). */}
-      {!readOnly && (
-        <Suspense fallback={<div className="mt-4 h-48 animate-pulse rounded-2xl bg-muted" />}>
-          <HubCards />
-        </Suspense>
-      )}
-
-      <div className="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2">
-        <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-muted" />}>
+      {/* The three top actions. Their Discord member role lets them in; a membership that's clearly no longer paid locks the door and Elinor. */}
+      <div className="mt-8 grid min-w-0 items-start gap-4 sm:grid-cols-3">
+        <DoorTile name={user.username} readOnly={readOnly} locked={!!locked} />
+        <Suspense fallback={<div className="h-16 animate-pulse rounded-2xl bg-muted" />}>
           <CoworkBox who={user.discordId} guest disabled={readOnly} text="Contributor coworking with your tokens, a guest pass for half a day or a day, or unlimited coworking every month." />
         </Suspense>
         <ActionToggle icon={<Presentation className="h-6 w-6 text-primary" />} title="Book a room" text="With your tokens, for a meeting, a workshop or an event." disabled={readOnly}>
@@ -102,6 +89,24 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
           </HubBookingButton>
         </ActionToggle>
       </div>
+      {locked && (
+        <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" /> {locked}
+        </p>
+      )}
+      <Suspense fallback={null}>
+        <UnpaidInvoices who={user.discordId} readOnly={readOnly} />
+      </Suspense>
+
+      {/* Someone asked to join this past week and they haven't vouched yet: up here. Otherwise lower down. */}
+      <Suspense fallback={null}>
+        <VouchCard discordId={user.discordId} place="top" />
+      </Suspense>
+
+      {/* Today at the hub (who is in, events and bookings with their stewards) and the todos: /today's cards and actions. */}
+      <Suspense fallback={<div className="mt-6 h-48 animate-pulse rounded-2xl bg-muted" />}>
+        <HubCards readOnly={readOnly} />
+      </Suspense>
 
       <Suspense fallback={null}>
         <MyBookings who={user.discordId} paid={paid} readOnly={readOnly} />
@@ -113,9 +118,6 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
         </Suspense>
       )}
 
-      <Suspense fallback={null}>
-        <VouchCard />
-      </Suspense>
 
       <Suspense fallback={<SignUpForShift />}>
         <NextShiftCard user={user} />
@@ -164,6 +166,13 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
         <LatestTransactions who={user.discordId} discordId={user.discordId} />
       </Suspense>
 
+      <div className="mt-10 grid min-w-0 gap-4 sm:grid-cols-2">
+        <ElinorCard locked={!!locked} />
+        <Suspense fallback={null}>
+          <VouchCard discordId={user.discordId} place="bottom" />
+        </Suspense>
+      </div>
+
       <Link href="/homepage" className="mt-10 flex items-center justify-between gap-4 rounded-2xl bg-muted p-5 transition hover:bg-muted/70">
         <span>
           <span className="block font-bold text-foreground">See the homepage</span>
@@ -190,21 +199,32 @@ async function EmailPrompt({ discordId }: { discordId: string }) {
   return a?.body.ok && (a.body as { hasEmail?: boolean }).hasEmail === false ? <AddEmailCard /> : null
 }
 
-/** Shown only while someone is waiting for vouches. */
-async function VouchCard() {
+/**
+ * While someone is waiting for vouches. At the top ("top") when someone asked this past week and
+ * this member hasn't vouched for them yet; otherwise lower down ("bottom"). Shown in one place only.
+ */
+async function VouchCard({ discordId, place }: { discordId?: string; place: "top" | "bottom" }) {
   if (!isApplicationsConfigured()) return null
   const pending = await listApplications()
-    .then((all) => all.filter((a) => a.status === "pending").length)
-    .catch(() => 0)
-  if (!pending) return null
+    .then((all) => all.filter((a) => a.status === "pending"))
+    .catch(() => [])
+  if (!pending.length) return null
+  const weekAgo = Date.now() - 7 * 86_400_000
+  const recent = pending.filter((a) => Date.parse(a.submittedAt) >= weekAgo)
+  const vouchers = recent.length ? await loadVouchers(recent.map((a) => a.id)).catch(() => new Map<string, Array<{ discordId: string }>>()) : new Map<string, Array<{ discordId: string }>>()
+  const toVouch = recent.filter((a) => !discordId || !(vouchers.get(a.id) ?? []).some((v) => v.discordId === discordId))
+  if ((place === "top") !== toVouch.length > 0) return null
+  const n = pending.length
   return (
-    <Link href="/members/pending" className="mt-4 flex items-center gap-4 rounded-2xl border-2 border-dashed border-primary bg-primary/5 p-5 transition hover:bg-primary/10">
+    <Link href="/members/pending" className={`${place === "top" ? "mt-4" : ""} flex items-center gap-4 rounded-2xl border-2 border-dashed border-primary bg-primary/5 p-5 transition hover:bg-primary/10`}>
       <Hand className="h-7 w-7 shrink-0 text-primary" />
       <span>
         <span className="block font-bold text-foreground">
-          {pending === 1 ? "1 person is" : `${pending} people are`} waiting to become {pending === 1 ? "a member" : "members"}
+          {n === 1 ? "1 person is" : `${n} people are`} waiting to become {n === 1 ? "a member" : "members"}
         </span>
-        <span className="block text-sm text-muted-foreground">Vouch for the people you know or met at the hub</span>
+        <span className="block text-sm text-muted-foreground">
+          {toVouch.length ? `${toVouch.length === 1 ? `${toVouch[0].name} asked` : `${toVouch.length} people asked`} this week: vouch if you know them or met them at the hub` : "Vouch for the people you know or met at the hub"}
+        </span>
       </span>
     </Link>
   )

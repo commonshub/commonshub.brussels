@@ -1,7 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { ExternalLink, Users } from "lucide-react"
 import type React from "react"
 
 import { TabletBoard } from "@/components/tablet/tablet-board"
@@ -325,8 +326,16 @@ function Big({ onClick, disabled, children, tone = "ink" }: { onClick: () => voi
   )
 }
 
-const Card = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <section className={`rounded-2xl bg-white p-5 sm:p-6 ${className}`}>{children}</section>
-const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="font-display text-xl font-semibold sm:text-2xl">{children}</h2>
+/** On the member dashboard (HubHome embedded), the cards look like the dashboard's own. */
+const Embedded = createContext(false)
+const Card = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => {
+  const embedded = useContext(Embedded)
+  return <section className={`rounded-2xl bg-white ${embedded ? "border border-border p-5" : "p-5 sm:p-6"} ${className}`}>{children}</section>
+}
+const H2 = ({ children }: { children: React.ReactNode }) => {
+  const embedded = useContext(Embedded)
+  return <h2 className={embedded ? "flex items-center gap-2 text-lg font-bold" : "font-display text-xl font-semibold sm:text-2xl"}>{children}</h2>
+}
 
 function Chip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -447,6 +456,78 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
     </button>
   )
 
+  const peopleList = (
+            <ul className="flex flex-wrap gap-x-4 gap-y-3">
+              {data.visitors.map((v) => (
+                <li key={v.key}>
+                  <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
+                    <Avatar name={v.name} src={v.avatar} size={64} />
+                    <span className="w-full truncate text-sm font-semibold">{v.name}</span>
+                    <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
+                  </button>
+                </li>
+              ))}
+              {checkInTile && <li>{checkInTile}</li>}
+              {checkOtherTile && <li>{checkOtherTile}</li>}
+              {data.visitors.length === 0 && <li className="self-center text-[#60514F]">Nobody has come in yet today.</li>}
+            </ul>
+  )
+
+  /** The dashboard's "Today at the hub": who is in (as /today's "In the space"), and today's events and bookings with their stewards. */
+  const todayCard = (
+    <Card className="flex flex-col gap-4">
+      <H2>
+        <Users className="h-5 w-5 text-[#B83300]" aria-hidden="true" /> Today at the hub
+      </H2>
+      {peopleList}
+      {data.events.length > 0 && (
+        <ul className="border-t border-[#EFE2D8]">
+          {data.events.map((e) => {
+            const steward = (eyebrow: string) => setSheet({ kind: "steward", event: { eyebrow, title: e.title, rooms: e.rooms, shift: e.shift, reward: e.reward } })
+            return (
+              <li key={e.id} className={`flex gap-3 border-b border-[#EFE2D8] py-3 last:border-b-0 ${e.cancelled || e.endMs <= data.now ? "opacity-50" : ""}`}>
+                <span className="w-24 shrink-0 pt-0.5 text-sm font-semibold text-[#B83300]">
+                  {hm(e.startMs)}–{hm(e.endMs)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start gap-1.5">
+                    <button type="button" onClick={() => setSheet({ kind: "event", event: e })} className="min-w-0 text-left font-semibold hover:underline">
+                      {e.title}
+                    </button>
+                    {e.url && (
+                      <a href={e.url} target="_blank" rel="noopener noreferrer" aria-label={`${e.title}: the event's page`} className="mt-0.5 shrink-0 text-[#60514F] hover:text-[#B83300]">
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )}
+                  </div>
+                  <span className="block text-sm text-[#60514F]">{[e.booking ? "Booking" : "Event", e.rooms.join(", ")].filter(Boolean).join(" · ")}</span>
+                  {!e.noSteward && !e.cancelled && e.endMs > data.now && (e.stewards.length > 0 || e.needsSteward) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {e.stewards.length > 0 ? (
+                        <>
+                          <span className="text-sm text-[#1E5E3E]">{andList(e.stewards)} on shift</span>
+                          {canAct && (
+                            <button type="button" onClick={() => steward("Join the shift")} className="press rounded-full border-2 border-[#2B1E1C] px-3 py-1 text-sm font-semibold">
+                              Join the shift
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <button type="button" disabled={!canAct} onClick={() => steward("Sign up for a shift")} className="press rounded-full border-2 border-dashed border-[#E0712F] bg-[#FDECE2] px-3 py-1 text-sm font-semibold text-[#B83300] disabled:opacity-60">
+                          Steward needed · sign up{e.reward ? ` (+${e.reward} tokens)` : ""}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Card>
+  )
+
   const shiftsCard = (
     <>
           {/* On shift today */}
@@ -472,11 +553,11 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
                   const g = data.gaps[0]
                   const e = g && data.events.find((x) => x.needsSteward && x.startMs < g.endMs && x.endMs > g.startMs)
                   const shift = g ? g.shift : data.startShift
-                  setSheet({ kind: "steward", event: { eyebrow: "Start a shift", title: e ? e.title : "Steward the hub", rooms: e ? e.rooms : [], shift, reward: shift.hours * data.rewardPerHour } })
+                  setSheet({ kind: "steward", event: { eyebrow: "Sign up for a shift", title: e ? e.title : "Steward the hub", rooms: e ? e.rooms : [], shift, reward: shift.hours * data.rewardPerHour } })
                 }}
                 className="press mt-auto self-start rounded-lg font-semibold text-[#B83300]"
               >
-                {data.joinShift ? "Join the shift →" : "Start a shift →"}
+                {data.joinShift ? "Join the shift →" : "Sign up for a shift →"}
               </button>
             ) : (
               mode === "tablet" ? (
@@ -590,8 +671,9 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
   // On the member dashboard: today's shifts and the todos, the same cards and actions as /today.
   if (embedded) {
     return (
-      <div className="flex flex-col gap-4 rounded-2xl bg-[#FAF4EF] p-3 text-[#2B1E1C] sm:p-4">
-        {shiftsCard}
+      <Embedded.Provider value>
+      <div className="flex flex-col gap-4 text-[#2B1E1C]">
+        {todayCard}
         {todosCard}
         <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
         {pressStyle}
@@ -602,6 +684,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
         )}
         {sheets}
       </div>
+      </Embedded.Provider>
     )
   }
 
@@ -634,20 +717,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
               )}
             </p>
           ) : (
-            <ul className="flex flex-wrap gap-x-4 gap-y-3">
-              {data.visitors.map((v) => (
-                <li key={v.key}>
-                  <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
-                    <Avatar name={v.name} src={v.avatar} size={64} />
-                    <span className="w-full truncate text-sm font-semibold">{v.name}</span>
-                    <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
-                  </button>
-                </li>
-              ))}
-              {checkInTile && <li>{checkInTile}</li>}
-              {checkOtherTile && <li>{checkOtherTile}</li>}
-              {data.visitors.length === 0 && <li className="self-center text-[#60514F]">Nobody has come in yet today.</li>}
-            </ul>
+            peopleList
           )}
           {!data.trusted && checkInTile}
         </Card>
