@@ -2,7 +2,7 @@ import { Building2 } from "lucide-react"
 
 import { type BotIdentity, callTokenBot } from "@/lib/token-bot"
 
-export type Org = { id: number; name: string; vat: string | null; self?: true; contact?: true }
+export type Org = { id: number; name: string; vat: string | null; self?: true; contact?: true; person?: { id: number } }
 
 /**
  * The organisations the member is part of: the company Odoo has them as a contact of, and the ones
@@ -15,7 +15,7 @@ export async function MyOrganisations({ who }: { who: BotIdentity }) {
 }
 
 export function OrganisationsCard({ orgs: all }: { orgs: Org[] }) {
-  const orgs = all.filter((o) => !o.self)
+  const orgs = all.filter((o) => !o.self && !(o.person && o.person.id === o.id)).filter((o, i, l) => l.findIndex((x) => x.id === o.id) === i)
   if (!orgs.length) return null
   return (
     <div className="rounded-2xl border border-border bg-card p-5">

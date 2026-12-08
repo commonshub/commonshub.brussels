@@ -95,6 +95,9 @@ export const ALLOWED_FIELDS: Record<string, string[]> = {
   orgs: [],
   org: ["id", "name", "vat", "email", "street", "zip", "city", "country", "billing", "billingstreet", "billingzip", "billingcity", "billingcountry", "lang"],
   vat: ["vat"],
+  // Someone to book for (a person, with their organisation or not), and the organisations in Odoo to pick from.
+  partner: ["name", "email", "orgId", "orgName", "vat", "street", "zip", "city", "country"],
+  companies: ["q"],
   paybook: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "org", "notes"],
   paycowork: ["requestId", "item", "org"],
   subscribecowork: ["org", "pay", "period"],
