@@ -4,6 +4,7 @@ import QRCode from "qrcode"
 
 import { BankTransferDetails } from "@/components/bank-transfer-details"
 import { PayLinkBuilder } from "@/components/pay-link-builder"
+import { CopyLinkButton, CopyQrData } from "@/components/pay-copy"
 import { epcQrPayload } from "@/lib/bank-details"
 import { parsePayRequest } from "@/lib/pay-link"
 
@@ -39,7 +40,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     )
   }
   const { amount, structured, message } = parsePayRequest(params)
-  const qr = await QRCode.toString(epcQrPayload(amount ?? undefined, message, structured ?? undefined), { type: "svg", errorCorrectionLevel: "M", margin: 0 })
+  const payload = epcQrPayload(amount ?? undefined, message, structured ?? undefined)
+  const qr = await QRCode.toString(payload, { type: "svg", errorCorrectionLevel: "M", margin: 0 })
   const communication = structured ?? message
 
   return (
@@ -58,7 +60,9 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
 
       <div className="mt-6 flex flex-col items-center gap-6 rounded-2xl border border-border bg-card p-6">
         <div className="w-48 rounded-xl bg-white p-3" role="img" aria-label="QR code for your banking app, with every detail filled in" dangerouslySetInnerHTML={{ __html: qr }} />
-        <BankTransferDetails amountEur={amount ?? undefined} message={message} structured={structured ?? undefined} />
+        <CopyQrData payload={payload} />
+        <BankTransferDetails amountEur={amount ?? undefined} message={message} structured={structured ?? undefined} appCopy={false} />
+        <CopyLinkButton />
       </div>
 
       <p className="mt-4 text-sm text-muted-foreground">
