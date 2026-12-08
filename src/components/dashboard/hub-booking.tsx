@@ -86,7 +86,34 @@ export function HubBookingButton({ mode, children, className }: { mode: Mode; ch
   )
 }
 
-function BookingFlow({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+/** What the room booking starts with, from a booking form on the site: the room (the site's id), the day and times. */
+export interface RoomPrefill {
+  room?: string
+  date?: string
+  time?: string
+  endTime?: string
+  title?: string
+}
+
+/** The member's room booking, opened from a public booking form with what they had filled in. */
+export function MemberBookingDialog({ open, onOpenChange, prefill }: { open: boolean; onOpenChange: (open: boolean) => void; prefill?: RoomPrefill }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        {open && <BookingFlow mode="room-me" onClose={() => onOpenChange(false)} prefill={prefill} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The bot's room slug for the site's room id ("satoshi" → "satoshi-room"), or "". */
+function roomSlugFor(id: string | undefined, rooms: Options["rooms"]): string {
+  if (!id) return ""
+  const want = id.toLowerCase()
+  return (rooms.find((r) => r.slug.toLowerCase() === want) ?? rooms.find((r) => r.slug.toLowerCase().startsWith(want) || r.name.toLowerCase().startsWith(want)))?.slug ?? ""
+}
+
+function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => void; prefill?: RoomPrefill }) {
   const [options, setOptions] = useState<Options | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -96,11 +123,11 @@ function BookingFlow({ mode, onClose }: { mode: Mode; onClose: () => void }) {
 
   // The form
   const [length, setLength] = useState<"half-day" | "day">("half-day")
-  const [date, setDate] = useState(todayInBrussels())
-  const [time, setTime] = useState(() => (mode.startsWith("room") ? nextHalfHour() : nowTimeInBrussels()))
-  const [endTime, setEndTime] = useState(() => (mode.startsWith("room") ? nextHalfHour(60) : ""))
+  const [date, setDate] = useState(prefill?.date || todayInBrussels())
+  const [time, setTime] = useState(() => prefill?.time || (mode.startsWith("room") ? nextHalfHour() : nowTimeInBrussels()))
+  const [endTime, setEndTime] = useState(() => prefill?.endTime || (mode.startsWith("room") ? nextHalfHour(60) : ""))
   const [room, setRoom] = useState("")
-  const [title, setTitle] = useState("")
+  const [title, setTitle] = useState(prefill?.title ?? "")
   const [guestName, setGuestName] = useState("")
   const [guestEmail, setGuestEmail] = useState("")
   const [quote, setQuote] = useState<{ price: number; eur?: EurQuote } | null>(null)
@@ -124,7 +151,7 @@ function BookingFlow({ mode, onClose }: { mode: Mode; onClose: () => void }) {
     post("options")
       .then((o: Options) => {
         setOptions(o)
-        setRoom((r) => r || o.rooms[0]?.slug || "")
+        setRoom((r) => r || roomSlugFor(prefill?.room, o.rooms) || o.rooms[0]?.slug || "")
         setCoworkItem((c) => c ?? o.cowork.item?.id ?? o.cowork.items?.[0]?.id ?? null)
         if ((o.test || o.eurOnly || mode === "cowork-monthly") && o.eur?.available) chooseCurrency("eur")
       })

@@ -35,6 +35,10 @@ export function membershipToActivate(emailHash: string | null, discordId: string
 /** Whether a current membership is paid with this address: a code is only mailed to those. */
 export const paysMembership = (emailHash: string | null): boolean => !!emailHash && (readMembers() ?? []).some((m) => m.accounts?.emailHash === emailHash && CURRENT.includes(m.status))
 
+/** Whether this address pays a current membership, or is a contact of a member organisation (chb's contactEmailHashes). */
+export const isMemberEmail = (emailHash: string | null, members = readMembers() ?? []): boolean =>
+  !!emailHash && members.some((m) => CURRENT.includes(m.status) && (m.accounts?.emailHash === emailHash || !!m.accounts?.contactEmailHashes?.includes(emailHash)))
+
 export type Activation = { ok: true } | { ok: false; reason: "none" | "taken" | "not-in-server" | "failed" }
 
 /** Give the member role to a signed-in person whose address (`how` they proved it) pays a current membership. */

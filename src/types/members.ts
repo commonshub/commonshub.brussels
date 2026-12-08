@@ -20,6 +20,8 @@ export interface MemberAccounts {
   nameTokens?: string[];
   /** The member's email, masked by chb ("x…@gmail.com"): enough for them to recognise it, not to learn it. */
   emailHint?: string;
+  /** An organisation's contacts in Odoo: their salted email hashes (chb), so a contact is recognised as part of the member organisation. */
+  contactEmailHashes?: string[];
   // Future: nostr?: string | null;
 }
 

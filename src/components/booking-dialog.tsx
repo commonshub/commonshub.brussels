@@ -3,6 +3,8 @@
 import type React from "react"
 
 import { useState, useEffect } from "react"
+import { BookingCodeStep, prefillFrom, useBookingRequest } from "@/components/booking/use-booking-request"
+import { MemberBookingDialog } from "@/components/dashboard/hub-booking"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -20,8 +22,9 @@ interface BookingDialogProps {
 }
 
 export function BookingDialog({ open, onOpenChange, preselectedRoom }: BookingDialogProps) {
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const req = useBookingRequest()
+  const isSubmitting = req.busy
+  const submitted = req.stage === "sent"
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -67,29 +70,14 @@ export function BookingDialog({ open, onOpenChange, preselectedRoom }: BookingDi
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsSubmitting(true)
-
-    try {
-      const response = await fetch("/api/booking-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
-      })
-
-      if (response.ok) {
-        setSubmitted(true)
-      }
-    } catch (error) {
-      console.error("Error submitting booking:", error)
-    } finally {
-      setIsSubmitting(false)
-    }
+    await req.submit(formData)
   }
 
   const handleClose = () => {
     onOpenChange(false)
+    if (req.stage === "code") req.setStage("form")
     if (submitted) {
-      setSubmitted(false)
+      req.setStage("form")
       setFormData({
         name: "",
         email: "",
@@ -107,6 +95,34 @@ export function BookingDialog({ open, onOpenChange, preselectedRoom }: BookingDi
         additionalNotes: "",
       })
     }
+  }
+
+  // A member books it themselves: the member booking replaces this dialog.
+  if (req.memberOpen) {
+    return (
+      <MemberBookingDialog
+        open
+        onOpenChange={(o) => {
+          if (o) return
+          req.setMemberOpen(false)
+          onOpenChange(false)
+        }}
+        prefill={req.payload ? prefillFrom(req.payload) : undefined}
+      />
+    )
+  }
+
+  if (req.stage === "code") {
+    return (
+      <Dialog open={open} onOpenChange={handleClose}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Check your email</DialogTitle>
+          </DialogHeader>
+          <BookingCodeStep req={req} />
+        </DialogContent>
+      </Dialog>
+    )
   }
 
   if (submitted) {
@@ -319,6 +335,7 @@ export function BookingDialog({ open, onOpenChange, preselectedRoom }: BookingDi
               "Submit Booking Request"
             )}
           </Button>
+          {req.error && <p className="text-sm text-destructive">{req.error}</p>}
         </form>
       </DialogContent>
     </Dialog>
