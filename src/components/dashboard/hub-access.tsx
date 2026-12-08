@@ -50,13 +50,16 @@ export function HubAccess({ name, locked, readOnly }: { name: string; locked?: s
 export function DoorTile({ name, locked, readOnly }: { name: string; locked?: boolean; readOnly?: boolean }) {
   if (locked)
     return (
-      <div aria-disabled="true" className="flex cursor-not-allowed items-center gap-3 rounded-2xl border border-border p-4 text-muted-foreground opacity-60">
+      <div aria-disabled="true" className="flex h-full cursor-not-allowed items-center gap-3 rounded-2xl border border-border p-4 text-muted-foreground opacity-60">
         <DoorClosed className="h-6 w-6 shrink-0" />
-        <span className="block text-lg font-bold">Open the door</span>
+        <span>
+          <span className="block text-lg font-bold">Open the door</span>
+          <span className="block text-sm">Rue de la Madeleine 51</span>
+        </span>
       </div>
     )
   return (
-    <fieldset disabled={readOnly} className="min-w-0">
+    <fieldset disabled={readOnly} className="h-full min-w-0">
       <DoorOpener name={name} refresh compact />
     </fieldset>
   )
