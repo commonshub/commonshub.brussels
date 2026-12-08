@@ -578,21 +578,30 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
     </button>
   )
 
+  // Latest arrival first, at most two rows that scroll sideways (the check-in tiles first, always in reach).
+  const visitorsByArrival = [...data.visitors].sort((a, b) => b.arrivedAt - a.arrivedAt)
+  const tiles = [checkInTile, checkOtherTile].filter(Boolean).length + visitorsByArrival.length
+  // Up to four fit on one row on a phone; more fill two rows, read left to right.
+  const columns = tiles <= 4 ? tiles : Math.ceil(tiles / 2)
   const peopleList = (
-            <ul className="flex flex-wrap gap-x-4 gap-y-3">
-              {data.visitors.map((v) => (
-                <li key={v.key}>
-                  <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
-                    <Avatar name={v.name} src={v.avatar} size={64} />
-                    <span className="w-full truncate text-sm font-semibold">{v.name}</span>
-                    <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
-                  </button>
-                </li>
-              ))}
-              {checkInTile && <li>{checkInTile}</li>}
-              {checkOtherTile && <li>{checkOtherTile}</li>}
-              {data.visitors.length === 0 && <li className="self-center text-[#60514F]">Nobody has come in yet today.</li>}
-            </ul>
+    <>
+      {tiles > 0 && (
+        <ul aria-label="In the space today" style={{ gridTemplateColumns: `repeat(${columns}, 76px)` }} className="-mx-1 grid gap-x-4 gap-y-3 overflow-x-auto overscroll-x-contain px-1 pb-2">
+          {checkInTile && <li>{checkInTile}</li>}
+          {checkOtherTile && <li>{checkOtherTile}</li>}
+          {visitorsByArrival.map((v) => (
+            <li key={v.key}>
+              <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
+                <Avatar name={v.name} src={v.avatar} size={64} />
+                <span className="w-full truncate text-sm font-semibold">{v.name}</span>
+                <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data.visitors.length === 0 && <p className="text-[#60514F]">Nobody has come in yet today.</p>}
+    </>
   )
 
   /** The dashboard's "Today at the hub": who is in (as /today's "In the space"), and today's events and bookings with their stewards. */
