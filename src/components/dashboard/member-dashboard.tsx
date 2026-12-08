@@ -8,6 +8,7 @@ import { ArrowRight, CalendarDays, Eye, Hand, Lock, MapPin, Presentation, UserRo
 import { Logo } from "@/components/logo"
 import { ActionToggle } from "@/components/dashboard/action-toggle"
 import { AddEmailCard } from "@/components/dashboard/add-email"
+import { IntroduceYourself } from "@/components/dashboard/introduce-yourself"
 import { CoworkBox } from "@/components/dashboard/cowork-box"
 import { DoorTile, ElinorCard, lockedReason } from "@/components/dashboard/hub-access"
 import { UnpaidInvoices } from "@/components/dashboard/unpaid-invoices"
@@ -74,6 +75,18 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
       <h1 className="text-3xl font-extrabold text-foreground sm:text-4xl">Hi {user.username}</h1>
       <p className="mt-1 text-muted-foreground">Welcome home.</p>
 
+      {/* What's missing on their account: an email, an introduction. */}
+      {!readOnly && chbPubkey() && (
+        <Suspense fallback={null}>
+          <EmailPrompt discordId={user.discordId} />
+        </Suspense>
+      )}
+      {!readOnly && (
+        <Suspense fallback={null}>
+          <IntroduceYourself discordId={user.discordId} />
+        </Suspense>
+      )}
+
       {/* The three top actions. Their Discord member role lets them in; a membership that's clearly no longer paid locks the door and Elinor. */}
       <div className="mt-8 grid min-w-0 items-stretch gap-4 sm:grid-cols-3">
         <DoorTile name={user.username} readOnly={readOnly} locked={!!locked} />
@@ -112,11 +125,6 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
         <MyBookings who={user.discordId} paid={paid} readOnly={readOnly} />
       </Suspense>
 
-      {!readOnly && chbPubkey() && (
-        <Suspense fallback={null}>
-          <EmailPrompt discordId={user.discordId} />
-        </Suspense>
-      )}
 
 
       <Suspense fallback={<SignUpForShift />}>
