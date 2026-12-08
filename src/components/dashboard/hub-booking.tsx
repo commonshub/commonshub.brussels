@@ -149,6 +149,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   const [title, setTitle] = useState(prefill?.title ?? "")
   const [guestName, setGuestName] = useState("")
   const [guestEmail, setGuestEmail] = useState("")
+  const [orgsFailed, setOrgsFailed] = useState(false)
   const [quote, setQuote] = useState<{ price: number; eur?: EurQuote } | null>(null)
   const [coworkItem, setCoworkItem] = useState<string | null>(null)
   // Unlimited coworking: monthly by card, or a year at once by bank transfer (two months free).
@@ -194,7 +195,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
         setCoworkItem((c) => c ?? o.cowork.item?.id ?? o.cowork.items?.[0]?.id ?? null)
         // Booking a room for anyone: euros by default (tokens at checkout), and their organisations to pick from.
         if ((o.test || o.eurOnly || mode === "cowork-monthly" || mode === "room") && o.eur?.available) chooseCurrency("eur")
-        else if (mode === "room") loadOrgs().then(gotOrgs).catch(() => setOrgs([]))
+        else if (mode === "room") fetchOrgs()
       })
       .catch((e: Error) => setError(e.message))
   }, [])
@@ -209,7 +210,12 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     setCurrency(c)
     setError(null)
     setRequestId(crypto.randomUUID())
-    if (c === "eur" && orgs === null) loadOrgs().then(gotOrgs).catch((e: Error) => setError(e.message))
+    if (c === "eur" && orgs === null) fetchOrgs()
+  }
+  // The organisations come from Odoo: when it doesn't answer, say so (with a retry) rather than spin.
+  function fetchOrgs() {
+    setOrgsFailed(false)
+    loadOrgs().then(gotOrgs).catch(() => setOrgsFailed(true))
   }
   function gotOrgs(list: Org[]) {
     setOrgs(list)
@@ -439,7 +445,12 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     <>
       <div className="space-y-1.5">
         <Label>Book for</Label>
-        {orgs === null ? (
+        {orgs === null && orgsFailed ? (
+          <p className="text-sm text-destructive">
+            Your organisations couldn&apos;t be loaded: the invoicing system didn&apos;t answer.{" "}
+            <button type="button" className="font-medium underline" onClick={fetchOrgs}>Try again</button>
+          </p>
+        ) : orgs === null ? (
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : (
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Book for">
@@ -507,12 +518,12 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
               const a = avail[r.slug]
               const on = room === r.slug
               const tooSmall = !!r.capacity && Number(people) > r.capacity
-              const cost = !a?.available ? null : inEur ? (a.eur ? `${eur(a.eur.total)} incl. VAT` : null) : a.price !== undefined ? tokens(a.price) : null
+              const cost = !a?.available ? null : inEur ? (a.eur ? <EurPrice q={a.eur} /> : null) : a.price !== undefined ? tokens(a.price) : null
               return (
                 <button key={r.slug} type="button" role="radio" aria-checked={on} disabled={!a?.available} onClick={() => (setRoom(r.slug), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`flex items-center justify-between gap-3 rounded-xl border-2 p-3 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}>
                   <span className="min-w-0">
                     <span className="block font-semibold text-foreground">{r.name}</span>
-                    <span className={`block text-xs ${tooSmall ? "text-destructive" : "text-muted-foreground"}`}>{a && !a.available ? a.reason || "Not free then" : r.capacity ? `Up to ${r.capacity} people` : r.bookableFromNote || ""}</span>
+                    <span className={`block text-xs ${tooSmall ? "text-destructive" : "text-muted-foreground"}`}>{a && !a.available ? a.reason || "Not free then" : r.capacity ? `Up to ${r.capacity} ${r.capacity === 1 ? "person" : "people"}` : r.bookableFromNote || ""}</span>
                   </span>
                   {cost && <span className="shrink-0 text-right font-medium text-foreground">{cost}</span>}
                 </button>
@@ -621,7 +632,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
                       className={`rounded-xl border-2 p-3 text-center text-sm transition ${chosenCowork?.id === i.id ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}
                     >
                       <span className="block font-semibold text-foreground">{inEur ? i.label.replace(/^Contributor c/, "C") : i.label}</span>
-                      <span className="block text-xs text-muted-foreground">{inEur && options.eur?.cowork[i.id] ? `${eur(options.eur.cowork[i.id].total)} incl. VAT` : tokens(i.price)}</span>
+                      <span className="block text-xs text-muted-foreground">{inEur && options.eur?.cowork[i.id] ? `${eur(options.eur.cowork[i.id].untaxed)} + VAT` : tokens(i.price)}</span>
                     </button>
                   ))}
                 </div>
@@ -937,5 +948,17 @@ function CreditsConfirmation({ what, credits }: { what: string; credits: { hours
         <Button onClick={() => window.location.assign("/")}>Done</Button>
       </div>
     </>
+  )
+}
+
+/** A price in euros as the website states them: before VAT, the list price struck through when members get a discount. */
+function EurPrice({ q }: { q: EurQuote }) {
+  const list = q.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0)
+  return (
+    <span className="block">
+      {q.discount > 0 && <span className="mr-1.5 text-xs text-muted-foreground line-through">{eur(list)}</span>}
+      {eur(q.untaxed)} <span className="text-xs font-normal text-muted-foreground">+ VAT</span>
+      {q.discount > 0 && <span className="block text-xs font-normal text-muted-foreground">members −{q.discount}%</span>}
+    </span>
   )
 }
