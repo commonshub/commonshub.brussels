@@ -5,6 +5,7 @@ import { signIn } from "next-auth/react"
 import { Loader2, Mail } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { CodeInput } from "@/components/ui/code-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { MemberBookingDialog, type RoomPrefill } from "@/components/dashboard/hub-booking"
@@ -102,6 +103,7 @@ export function BookingCodeStep({ req }: { req: BookingRequest }) {
   const [code, setCode] = useState("")
   return (
     <form
+      id="booking-code-step"
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
@@ -111,26 +113,13 @@ export function BookingCodeStep({ req }: { req: BookingRequest }) {
       <div className="flex items-start gap-3">
         <Mail className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
         <p className="text-sm">
-          We emailed a 6-digit code to <strong className="break-all">{req.payload?.email}</strong>. Type it here to continue.
+          We emailed a 6-digit code to <strong className="break-all">{req.payload?.email}</strong>. Type it here to send your request.
         </p>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="booking-code">Code</Label>
-        <Input
-          id="booking-code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={7}
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ""))}
-          className="font-mono text-lg tracking-[0.3em]"
-          autoFocus
-          required
-        />
-      </div>
+      <CodeInput value={code} onChange={setCode} autoFocus disabled={req.busy} onComplete={(c) => void req.confirm(c)} />
       {req.error && <p className="text-sm text-destructive">{req.error}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={req.busy || code.replace(/\s/g, "").length !== 6}>
+        <Button type="submit" disabled={req.busy || code.length !== 6}>
           {req.busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Confirm
         </Button>
