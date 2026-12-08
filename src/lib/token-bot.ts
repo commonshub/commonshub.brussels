@@ -90,12 +90,12 @@ export const ALLOWED_FIELDS: Record<string, string[]> = {
   availability: ["room", "start", "end", "org"],
   cowork: ["requestId", "item"],
   guestpass: ["requestId", "length", "start", "guestName", "guestEmail"],
-  book: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail"],
+  book: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "notes"],
   // Paying in euros: who to invoice (the bot keeps a member's organisations in Odoo), then the invoice.
   orgs: [],
   org: ["id", "name", "vat", "email", "street", "zip", "city", "country", "billing", "billingstreet", "billingzip", "billingcity", "billingcountry", "lang"],
   vat: ["vat"],
-  paybook: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "org"],
+  paybook: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "org", "notes"],
   paycowork: ["requestId", "item", "org"],
   subscribecowork: ["org", "pay", "period"],
   unpaid: [],
@@ -109,7 +109,8 @@ export function pickFields(endpoint: string, body: Record<string, unknown>): Rec
   const out: Record<string, unknown> = {}
   for (const k of ALLOWED_FIELDS[endpoint] ?? []) {
     const v = body[k]
-    if (typeof v === "string" && v.trim()) out[k] = v.trim().slice(0, 200)
+    // Notes (people, options, what they wrote) are longer than the other fields.
+    if (typeof v === "string" && v.trim()) out[k] = v.trim().slice(0, k === "notes" ? 1000 : 200)
   }
   return out
 }

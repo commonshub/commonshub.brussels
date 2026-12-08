@@ -73,3 +73,15 @@ export function icsFor(e: { title: string; start: string; end: string; allDay?: 
     "",
   ].join("\r\n")
 }
+
+/** "14:30" plus `hours`, as "HH:MM" (past midnight it stays at 23:59, which the checks refuse). */
+export function plusHours(time: string, hours: number): string {
+  const [h, m] = time.split(":").map(Number)
+  const t = Math.min(h * 60 + m + Math.round(hours * 60), 23 * 60 + 59)
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`
+}
+/** The booking's notes for the hub: how many people, the options, a private event, what they wrote. */
+export function roomNotes(p: { people?: string; extras: string[]; isPrivate: boolean; notes: string }): string {
+  const head = [p.people && Number(p.people) > 0 ? `${Number(p.people)} ${Number(p.people) === 1 ? "person" : "people"}` : "", ...p.extras, p.isPrivate ? "Private event" : ""].filter(Boolean).join(" · ")
+  return [head, p.notes.trim()].filter(Boolean).join("\n")
+}
