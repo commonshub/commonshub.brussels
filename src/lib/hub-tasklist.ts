@@ -116,16 +116,43 @@ export async function loadTasks(): Promise<HubTask[]> {
 let lastAt = 0
 const nextAt = () => (lastAt = Math.max(Math.floor(Date.now() / 1000), lastAt + 1))
 
-/** Sign as `as` and publish to the list's relays; resolves once one relay took it. */
+/**
+ * Sign as `as`, keep the event here (every read from now on includes it, so the screen shows it at
+ * once) and push it to the list's relays in the background, again and again until one takes it.
+ */
 async function publish(as: HubPerson, kind: number, content: string, tags: string[][] = []): Promise<NostrEvent> {
   const event = finalizeEvent(
     { kind, created_at: nextAt(), content, tags: [...tags, ["t", TASKLIST_ID], ["client", CLIENT], ["name", clip(as.name, 60)]] },
     personSecret(as),
   )
-  const results = await Promise.allSettled(getPool().publish(TASKLIST_RELAYS, event))
-  if (!results.some((r) => r.status === "fulfilled")) throw new Error(`No relay took the task: ${results.map((r) => (r.status === "rejected" ? String(r.reason) : "")).join("; ").slice(0, 300)}`)
   mine.push(event)
+  void deliver(event)
   return event
+}
+
+/** Waits between tries when no relay takes an event: a relay down for a few minutes doesn't lose it. */
+const RETRY_MS = [3_000, 15_000, 60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000]
+const outbox = new Set<string>()
+
+/** The events not on any relay yet (still being retried). */
+export const pendingEvents = () => outbox.size
+
+async function deliver(event: NostrEvent, attempt = 0): Promise<void> {
+  outbox.add(event.id)
+  let results: PromiseSettledResult<unknown>[] = []
+  try {
+    results = await Promise.allSettled(getPool().publish(TASKLIST_RELAYS, event))
+  } catch (e) {
+    results = [{ status: "rejected", reason: e }]
+  }
+  if (results.some((r) => r.status === "fulfilled")) return void outbox.delete(event.id)
+  const reasons = results.map((r) => (r.status === "rejected" ? String(r.reason) : "")).join("; ").slice(0, 300)
+  if (attempt >= RETRY_MS.length) {
+    outbox.delete(event.id)
+    return console.error(`[tasklist] no relay took ${event.id} after ${attempt + 1} tries: ${reasons}`)
+  }
+  console.warn(`[tasklist] no relay took ${event.id} (try ${attempt + 1}), again in ${RETRY_MS[attempt] / 1000}s: ${reasons}`)
+  setTimeout(() => void deliver(event, attempt + 1), RETRY_MS[attempt]).unref?.()
 }
 
 /** The site names the list once: "Commons Hub" on tasklist.sh. */
@@ -170,7 +197,8 @@ export async function deleteTask(taskId: string, members: () => Promise<HubPerso
   return "deleted"
 }
 
-/** A task done by one or more people: one "done" each, so each name shows. */
+/** A task done by one or more people: one "done" each, so each name shows (not twice for the same person). */
 export async function markDone(taskId: string, people: HubPerson[]): Promise<void> {
-  for (const p of people) await actOn(taskId, "done", p)
+  const already = new Set((cache?.events ?? []).concat(mine).filter((e) => e.kind === KIND_ACTION && tag(e, "e") === taskId && tag(e, "action") === "done").map((e) => e.pubkey))
+  for (const p of people) if (!already.has(personPubkey(p))) await actOn(taskId, "done", p)
 }
