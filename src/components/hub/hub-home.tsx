@@ -44,7 +44,7 @@ type Sheet =
   | { kind: "add"; title: string }
   | { kind: "contribution" }
   | { kind: "thanks" }
-  | { kind: "checkin" }
+  | { kind: "checkin"; other?: boolean }
   | { kind: "events" }
   | { kind: "event"; event: HubEvent; from?: "events" }
   | { kind: "steward"; event: StewardTarget }
@@ -338,7 +338,7 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
 
 // ── the screen ──────────────────────────────────────────────────────────────
 
-export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
+export function HubHome({ initial, mode, embedded = false }: { initial: HubToday; mode: Mode; embedded?: boolean }) {
   const [data, setData] = useState(initial)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -427,6 +427,16 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
   const myVisit = me ? data.visitors.find((v) => samePerson(toPerson(v), me)) : undefined
   const meAsPerson = me ? toPerson(me) : undefined
 
+  /** On /today, a member also checks in someone who came in with them (the door didn't see them), as on the tablet. */
+  const checkOtherTile = mode === "me" && canAct && (
+    <button type="button" onClick={() => setSheet({ kind: "checkin", other: true })} className="press flex w-[76px] flex-col items-center gap-1 text-center">
+      <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-[#B9A79C] text-2xl font-light leading-none text-[#60514F]">
+        +1
+      </span>
+      <span className="w-full text-sm font-semibold leading-tight">Check someone in</span>
+    </button>
+  )
+
   /** Checking in: an empty place among the people in the space. */
   const checkInTile = canAct && (mode === "tablet" || !myVisit) && (
     <button type="button" onClick={() => (me ? act({ type: "checkin" }, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))} className="press flex w-[76px] flex-col items-center gap-1 text-center">
@@ -437,83 +447,8 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
     </button>
   )
 
-  return (
-    <div className={`min-h-screen bg-[#FAF4EF] text-[#2B1E1C] ${mode === "tablet" ? "pb-44" : "pb-40"}`}>
-      <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 pt-6 sm:px-8 sm:pt-8">
-        <header className="flex items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold uppercase tracking-wider text-[#B83300]">Today at the Commons Hub</p>
-            <h1 className="font-display text-3xl font-bold leading-tight sm:text-5xl">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: TZ })}</h1>
-          </div>
-          <span className="font-display text-3xl font-medium text-[#60514F] sm:text-5xl">{hm(now)}</span>
-        </header>
-
-        {/* In the space */}
-        <Card className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <H2>
-              In the space <span className="font-medium text-[#60514F]">· {data.peopleCount}</span>
-            </H2>
-          </div>
-          {!data.trusted ? (
-            <p className="text-[#60514F]">
-              {data.peopleCount ? `${plural(data.peopleCount, "person", "people")} came in today.` : "Nobody has come in yet today."}
-              <span className="block text-sm">Names and photos show on the hub&apos;s tablet, and to members who are signed in.</span>
-              {mode === "tablet" && (
-                <button type="button" onClick={() => setSheet({ kind: "pair" })} className="press mt-3 flex h-12 items-center rounded-full border-2 border-[#2B1E1C] px-5 font-semibold text-[#2B1E1C]">
-                  Pair this tablet
-                </button>
-              )}
-            </p>
-          ) : (
-            <ul className="flex flex-wrap gap-x-4 gap-y-3">
-              {data.visitors.map((v) => (
-                <li key={v.key}>
-                  <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
-                    <Avatar name={v.name} src={v.avatar} size={64} />
-                    <span className="w-full truncate text-sm font-semibold">{v.name}</span>
-                    <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
-                  </button>
-                </li>
-              ))}
-              {checkInTile && <li>{checkInTile}</li>}
-              {data.visitors.length === 0 && <li className="self-center text-[#60514F]">Nobody has come in yet today.</li>}
-            </ul>
-          )}
-          {!data.trusted && checkInTile}
-        </Card>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          {/* Happening today */}
-          <Card className="flex flex-col gap-3">
-            <H2>Happening today</H2>
-            {data.events.length === 0 ? (
-              <p className="text-[#60514F]">Nothing booked today.</p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {data.events.map((e) => (
-                  <li key={e.id} className={e.cancelled || e.endMs <= data.now ? "opacity-50" : ""}>
-                    <button type="button" onClick={() => setSheet({ kind: "event", event: e })} className="press -mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-xl px-2 py-1 text-left">
-                      <span className="w-14 shrink-0 font-display text-lg font-semibold text-[#B83300]">{hm(e.startMs)}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-semibold">{e.title}</span>
-                        <span className="block text-sm text-[#60514F]">
-                          {[e.rooms.join(", "), `until ${hm(e.endMs)}`].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                      <span aria-hidden="true" className="self-center text-xl text-[#60514F]">
-                        ›
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button type="button" onClick={() => setSheet({ kind: "events" })} className="mt-auto self-start font-semibold text-[#B83300]">
-              Upcoming events →
-            </button>
-          </Card>
-
+  const shiftsCard = (
+    <>
           {/* On shift today */}
           <Card className="flex flex-col gap-3">
             <H2>On shift today</H2>
@@ -555,8 +490,10 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
               )
             )}
           </Card>
-        </div>
-
+    </>
+  )
+  const todosCard = (
+    <>
         {/* To do */}
         <Card className="flex flex-col gap-1">
           <div className="mb-2 flex items-center justify-between gap-3">
@@ -630,6 +567,126 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
             </a>
           )}
         </Card>
+    </>
+  )
+
+  const sheets = sheet && (
+    <Sheets
+      key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind === "event" ? `e${sheet.event.id}` : sheet.kind}
+      sheet={sheet}
+      data={data}
+      mode={mode}
+      me={meAsPerson}
+      close={() => setSheet(null)}
+      open={setSheet}
+      act={act}
+      say={say}
+      refresh={refresh}
+      onAdded={() => setNewTodo("")}
+    />
+  )
+  const pressStyle = <style>{`.press{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform 80ms ease,filter 80ms ease}.press:active:not(:disabled){transform:scale(.96);filter:brightness(.9)}`}</style>
+
+  // On the member dashboard: today's shifts and the todos, the same cards and actions as /today.
+  if (embedded) {
+    return (
+      <div className="flex flex-col gap-4 rounded-2xl bg-[#FAF4EF] p-3 text-[#2B1E1C] sm:p-4">
+        {shiftsCard}
+        {todosCard}
+        <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
+        {pressStyle}
+        {toast && (
+          <div role="status" className="fixed inset-x-4 bottom-6 z-[60] mx-auto max-w-md rounded-2xl bg-[#1E6B45] px-5 py-4 text-center text-lg font-semibold text-white shadow-lg">
+            {toast}
+          </div>
+        )}
+        {sheets}
+      </div>
+    )
+  }
+
+  return (
+    <div className={`min-h-screen bg-[#FAF4EF] text-[#2B1E1C] ${mode === "tablet" ? "pb-44" : "pb-40"}`}>
+      <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 pt-6 sm:px-8 sm:pt-8">
+        <header className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#B83300]">Today at the Commons Hub</p>
+            <h1 className="font-display text-3xl font-bold leading-tight sm:text-5xl">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: TZ })}</h1>
+          </div>
+          <span className="font-display text-3xl font-medium text-[#60514F] sm:text-5xl">{hm(now)}</span>
+        </header>
+
+        {/* In the space */}
+        <Card className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <H2>
+              In the space <span className="font-medium text-[#60514F]">· {data.peopleCount}</span>
+            </H2>
+          </div>
+          {!data.trusted ? (
+            <p className="text-[#60514F]">
+              {data.peopleCount ? `${plural(data.peopleCount, "person", "people")} came in today.` : "Nobody has come in yet today."}
+              <span className="block text-sm">Names and photos show on the hub&apos;s tablet, and to members who are signed in.</span>
+              {mode === "tablet" && (
+                <button type="button" onClick={() => setSheet({ kind: "pair" })} className="press mt-3 flex h-12 items-center rounded-full border-2 border-[#2B1E1C] px-5 font-semibold text-[#2B1E1C]">
+                  Pair this tablet
+                </button>
+              )}
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-x-4 gap-y-3">
+              {data.visitors.map((v) => (
+                <li key={v.key}>
+                  <button type="button" onClick={() => setSheet({ kind: "profile", visitor: v })} aria-label={`Get to know ${v.name}`} className="flex w-[76px] flex-col items-center gap-1 text-center">
+                    <Avatar name={v.name} src={v.avatar} size={64} />
+                    <span className="w-full truncate text-sm font-semibold">{v.name}</span>
+                    <span className="-mt-1 text-xs text-[#60514F]">{hm(v.arrivedAt)}</span>
+                  </button>
+                </li>
+              ))}
+              {checkInTile && <li>{checkInTile}</li>}
+              {checkOtherTile && <li>{checkOtherTile}</li>}
+              {data.visitors.length === 0 && <li className="self-center text-[#60514F]">Nobody has come in yet today.</li>}
+            </ul>
+          )}
+          {!data.trusted && checkInTile}
+        </Card>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Happening today */}
+          <Card className="flex flex-col gap-3">
+            <H2>Happening today</H2>
+            {data.events.length === 0 ? (
+              <p className="text-[#60514F]">Nothing booked today.</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {data.events.map((e) => (
+                  <li key={e.id} className={e.cancelled || e.endMs <= data.now ? "opacity-50" : ""}>
+                    <button type="button" onClick={() => setSheet({ kind: "event", event: e })} className="press -mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-xl px-2 py-1 text-left">
+                      <span className="w-14 shrink-0 font-display text-lg font-semibold text-[#B83300]">{hm(e.startMs)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold">{e.title}</span>
+                        <span className="block text-sm text-[#60514F]">
+                          {[e.rooms.join(", "), `until ${hm(e.endMs)}`].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span aria-hidden="true" className="self-center text-xl text-[#60514F]">
+                        ›
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" onClick={() => setSheet({ kind: "events" })} className="mt-auto self-start font-semibold text-[#B83300]">
+              Upcoming events →
+            </button>
+          </Card>
+
+          {shiftsCard}
+        </div>
+
+        {todosCard}
 
         {mode === "tablet" && <OnYourPhone />}
       </div>
@@ -676,7 +733,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
       </nav>
 
       <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
-      <style>{`.press{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform 80ms ease,filter 80ms ease}.press:active:not(:disabled){transform:scale(.96);filter:brightness(.9)}`}</style>
+      {pressStyle}
 
       {toast && (
         <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto max-w-md rounded-2xl bg-[#1E6B45] px-5 py-4 text-center text-lg font-semibold text-white shadow-lg sm:bottom-40">
@@ -697,21 +754,7 @@ export function HubHome({ initial, mode }: { initial: HubToday; mode: Mode }) {
         />
       )}
 
-      {sheet && (
-        <Sheets
-          key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind === "event" ? `e${sheet.event.id}` : sheet.kind}
-          sheet={sheet}
-          data={data}
-          mode={mode}
-          me={meAsPerson}
-          close={() => setSheet(null)}
-          open={setSheet}
-          act={act}
-          say={say}
-          refresh={refresh}
-          onAdded={() => setNewTodo("")}
-        />
-      )}
+      {sheets}
     </div>
   )
 }
@@ -1190,6 +1233,18 @@ function Sheets({
     }
 
     case "checkin":
+      if (sheet.other)
+        return (
+          <Modal eyebrow="Welcome in" title="Who came in?" onClose={close}>
+            <p className="text-[#60514F]">Someone who came in with you, or whom the door didn&apos;t see.</p>
+            <PeoplePicker visitors={[]} value={people} onChange={setPeople} />
+            {err}
+            <Big tone="orange" disabled={busy || people.length === 0} onClick={() => run({ type: "checkin", person: people[0], someoneElse: true }, `${people[0]?.name} is checked in. Welcome!`)}>
+              {people.length ? `Check in ${people[0].name}` : "Find their name"}
+            </Big>
+            <p className="text-center text-sm text-[#60514F]">They&apos;ll appear under “In the space” until midnight.</p>
+          </Modal>
+        )
       return (
         <Modal eyebrow="Welcome in" title="Who are you?" onClose={close}>
           <p className="text-[#60514F]">For when you came in with someone else and the door didn&apos;t see you.</p>

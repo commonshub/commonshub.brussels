@@ -28,7 +28,8 @@ const mention = (p: HubPerson) => (p.discordId ? `<@${p.discordId}>` : p.name)
  *
  * From the hub's paired tablet, for whoever is standing there (they pick
  * themselves); for a member signed in on /today, always as that member,
- * whatever the request names. Nobody else.
+ * whatever the request names, except checking in someone else
+ * (someoneElse: true). Nobody else.
  */
 export async function POST(request: Request) {
   const access = await hubAccess(request)
@@ -55,7 +56,8 @@ export async function POST(request: Request) {
   try {
     switch (body.type) {
       case "checkin": {
-        const person = await one(body.person)
+        // A member on /today may check in someone else who came in (as the tablet does); otherwise themselves.
+        const person = me && body.someoneElse === true ? await personFrom(body.person) : await one(body.person)
         if (!person) return bad("Pick your name, or type it")
         const entry = await checkIn(person, dayKey(now), now)
         return NextResponse.json({ ok: true, checkIn: entry })
