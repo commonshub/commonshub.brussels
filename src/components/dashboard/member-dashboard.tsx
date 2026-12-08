@@ -93,12 +93,9 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
         <Suspense fallback={<div className="h-16 animate-pulse rounded-2xl bg-muted" />}>
           <CoworkBox who={user.discordId} guest disabled={readOnly} text="Contributor coworking with your tokens, a guest pass for half a day or a day, or unlimited coworking every month." />
         </Suspense>
-        <ActionToggle icon={<Presentation className="h-6 w-6 text-primary" />} title="Book a room" text="With your tokens, for a meeting, a workshop or an event." disabled={readOnly}>
-          <HubBookingButton mode="room-me" className={ACTION}>
-            For me
-          </HubBookingButton>
-          <HubBookingButton mode="room-guest" className={ACTION}>
-            For a guest
+        <ActionToggle icon={<Presentation className="h-6 w-6 text-primary" />} title="Book a room" text="For you, one of your organisations or someone else: a meeting, a workshop or an event, paid in euros or with your tokens." disabled={readOnly}>
+          <HubBookingButton mode="room" className={ACTION}>
+            Book a room
           </HubBookingButton>
         </ActionToggle>
       </div>

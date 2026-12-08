@@ -59,11 +59,8 @@ export async function EmailDashboard({ email, name, paid, linked, viewAs }: { em
 
       <div className="mt-6 grid min-w-0 items-start gap-4 sm:grid-cols-2">
         <ActionToggle icon={<Presentation className="h-6 w-6 text-primary" />} title="Book a room" text="For a meeting, a workshop or an event: paid in euros, or with your organisation's room credits." disabled={!!viewAs || !known}>
-          <HubBookingButton mode="room-me" className={ACTION}>
-            For me
-          </HubBookingButton>
-          <HubBookingButton mode="room-guest" className={ACTION}>
-            For a guest
+          <HubBookingButton mode="room" className={ACTION}>
+            Book a room
           </HubBookingButton>
         </ActionToggle>
         <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-muted" />}>

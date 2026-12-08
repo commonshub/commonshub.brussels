@@ -21,6 +21,17 @@ export function SignInDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   )
 }
 
+/** The sign-in steps on a page (/book's "As a member"), without the dialog around them. */
+export function SignInInline() {
+  return (
+    <Dialog open modal={false}>
+      <div className="space-y-4">
+        <SignInFlow />
+      </div>
+    </Dialog>
+  )
+}
+
 function SignInFlow() {
   const [step, setStep] = useState<"choose" | "email" | "code">("choose")
   const [email, setEmail] = useState("")

@@ -1,55 +1,14 @@
-"use client";
+import { auth } from "@/auth"
+import { BookPage } from "@/components/booking/book-page"
+import { isMember } from "@/lib/admin-check"
+import { botIdentity } from "@/lib/token-bot"
 
-import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft, Calendar } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { BookingForm } from "@/components/booking-form";
-
-function BookingPageContent() {
-  const searchParams = useSearchParams();
-  const roomId = searchParams.get("room");
-  const dateParam = searchParams.get("date");
-
-  return (
-    <div className="min-h-screen flex flex-col">
-      <main className="flex-1 py-12">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="mb-8">
-            <Link href="/calendar">
-              <Button variant="ghost" size="sm" className="gap-2 cursor-pointer mb-4">
-                <ArrowLeft className="w-4 h-4" />
-                Back to Calendar
-              </Button>
-            </Link>
-            <div className="flex items-center gap-3">
-              <Calendar className="w-8 h-8 text-primary" />
-              <h1 className="text-3xl font-bold">Book a Room</h1>
-            </div>
-            <p className="text-muted-foreground mt-2">
-              Fill out the form below and we&apos;ll get back to you to confirm your booking.
-            </p>
-          </div>
-
-          <BookingForm 
-            preselectedRoomId={roomId || undefined} 
-            preselectedDate={dateParam || undefined}
-          />
-        </div>
-      </main>
-    </div>
-  );
-}
-
-export default function BookingPage() {
-  return (
-    <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-pulse text-muted-foreground">Loading...</div>
-      </div>
-    }>
-      <BookingPageContent />
-    </Suspense>
-  );
+/** Book a room: signed in, the members' booking (also for customers signed in with their email); otherwise as a guest or sign in. */
+export default async function BookingPage({ searchParams }: { searchParams: Promise<{ room?: string; date?: string }> }) {
+  const { room, date } = await searchParams
+  const session = await auth()
+  const who = botIdentity(session?.user)
+  // A Discord account books through the bot only when it's a member's; an email or test sign-in always (in euros).
+  const signedIn = !!who && (typeof who !== "string" || (await isMember()))
+  return <BookPage signedIn={signedIn} nonMember={!!who && !signedIn} room={room || undefined} date={date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined} />
 }

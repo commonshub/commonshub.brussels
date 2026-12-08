@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { brusselsIso, icsFor, nextHalfHour, todayInBrussels, nowTimeInBrussels, whenText } from "@/lib/hub-booking"
+import { brusselsIso, icsFor, nextHalfHour, plusHours, roomNotes, todayInBrussels, nowTimeInBrussels, whenText } from "@/lib/hub-booking"
 import type { BotInvoice } from "@/lib/invoice-payment"
 import { eur, EurSummary, type EurQuote, InvoiceConfirmation, InvoiceToRow, loadOrgs, type Org, OrgForm, OrgPicker, PayChoice } from "@/components/dashboard/euro-payment"
 
@@ -22,7 +22,8 @@ import { eur, EurSummary, type EurQuote, InvoiceConfirmation, InvoiceToRow, load
  * (you're cc'd)" or a link and QR code to share.
  */
 
-type Mode = "cowork-me" | "cowork-guest" | "cowork-monthly" | "room-me" | "room-guest"
+/** "room": the room booking for whoever they pick (themselves, one of their organisations, someone else), as on /book. */
+type Mode = "cowork-me" | "cowork-guest" | "cowork-monthly" | "room-me" | "room-guest" | "room"
 
 interface Options {
   balance: number
@@ -68,7 +69,13 @@ const TITLES: Record<Mode, string> = {
   "cowork-guest": "Invite a guest to cowork",
   "room-me": "Book a room",
   "room-guest": "Book a room for a guest",
+  room: "Book a room",
 }
+
+/** What can come with a room (told to the hub in the booking's notes). */
+const ROOM_OPTIONS = ["Projector", "Whiteboard", "Facilitation kit", "Coffee & tea", "Snacks"] as const
+const DURATIONS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+const hoursText = (h: number) => (h === 0.5 ? "30 min" : `${h} hour${h === 1 ? "" : "s"}`)
 
 export function HubBookingButton({ mode, children, className }: { mode: Mode; children: React.ReactNode; className?: string }) {
   const [open, setOpen] = useState(false)
@@ -100,7 +107,7 @@ export function MemberBookingDialog({ open, onOpenChange, prefill }: { open: boo
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-        {open && <BookingFlow mode="room-me" onClose={() => onOpenChange(false)} prefill={prefill} />}
+        {open && <BookingFlow mode="room" onClose={() => onOpenChange(false)} prefill={prefill} />}
       </DialogContent>
     </Dialog>
   )
@@ -111,6 +118,18 @@ function roomSlugFor(id: string | undefined, rooms: Options["rooms"]): string {
   if (!id) return ""
   const want = id.toLowerCase()
   return (rooms.find((r) => r.slug.toLowerCase() === want) ?? rooms.find((r) => r.slug.toLowerCase().startsWith(want) || r.name.toLowerCase().startsWith(want)))?.slug ?? ""
+}
+
+/** /book for someone signed in: the same flow as the dashboard's Book a room, on the page. */
+export function RoomBookingPage({ prefill }: { prefill?: RoomPrefill }) {
+  const router = useRouter()
+  return (
+    <Dialog open modal={false}>
+      <div className="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <BookingFlow mode="room" prefill={prefill} onClose={() => router.push("/")} />
+      </div>
+    </Dialog>
+  )
 }
 
 function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => void; prefill?: RoomPrefill }) {
@@ -134,6 +153,19 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
   const [coworkItem, setCoworkItem] = useState<string | null>(null)
   // Unlimited coworking: monthly by card, or a year at once by bank transfer (two months free).
   const [period, setPeriod] = useState<"month" | "year">("month")
+  // Booking a room for anyone ("room"): someone else, or one of their organisations (orgId); how many, how long, options, notes.
+  const [forGuest, setForGuest] = useState(false)
+  const [people, setPeople] = useState("")
+  const [duration, setDuration] = useState(() => {
+    // From a public form's start and end: the nearest duration we offer.
+    if (!prefill?.time || !prefill.endTime) return 1
+    const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+    const h = (mins(prefill.endTime) - mins(prefill.time)) / 60
+    return h > 0 ? DURATIONS.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a)) : 1
+  })
+  const [extras, setExtras] = useState<string[]>([])
+  const [isPrivate, setIsPrivate] = useState(false)
+  const [notes, setNotes] = useState("")
 
   // Paying in euros
   const [currency, setCurrency] = useState<"tokens" | "eur">("tokens")
@@ -153,12 +185,14 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
         setOptions(o)
         setRoom((r) => r || roomSlugFor(prefill?.room, o.rooms) || o.rooms[0]?.slug || "")
         setCoworkItem((c) => c ?? o.cowork.item?.id ?? o.cowork.items?.[0]?.id ?? null)
-        if ((o.test || o.eurOnly || mode === "cowork-monthly") && o.eur?.available) chooseCurrency("eur")
+        // Booking a room for anyone: euros by default (tokens at checkout), and their organisations to pick from.
+        if ((o.test || o.eurOnly || mode === "cowork-monthly" || mode === "room") && o.eur?.available) chooseCurrency("eur")
+        else if (mode === "room") loadOrgs().then(gotOrgs).catch(() => setOrgs([]))
       })
       .catch((e: Error) => setError(e.message))
   }, [])
 
-  const isGuest = mode.endsWith("guest")
+  const isGuest = mode === "room" ? forGuest : mode.endsWith("guest")
   const isRoom = mode.startsWith("room")
   const euroPossible = !!options?.eur?.available && mode !== "cowork-guest"
   const inEur = euroPossible && currency === "eur"
@@ -168,14 +202,18 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     setCurrency(c)
     setError(null)
     setRequestId(crypto.randomUUID())
-    if (c === "eur" && orgs === null)
-      loadOrgs()
-        .then((list) => {
-          setOrgs(list)
-          setOrgId((id) => id ?? (list.find((o) => !o.self) ?? list[0])?.id ?? null)
-        })
-        .catch((e: Error) => setError(e.message))
+    if (c === "eur" && orgs === null) loadOrgs().then(gotOrgs).catch((e: Error) => setError(e.message))
   }
+  function gotOrgs(list: Org[]) {
+    setOrgs(list)
+    // Booking a room for anyone starts with themselves; paying in euros otherwise with their organisation.
+    setOrgId((id) => id ?? (mode === "room" ? (list.find((o) => o.self) ?? list[0]) : (list.find((o) => !o.self) ?? list[0]))?.id ?? null)
+  }
+  // "room": the end follows the start and the duration.
+  useEffect(() => {
+    if (mode === "room") setEndTime(plusHours(time, duration))
+  }, [mode, time, duration])
+  const bookingNotes = mode === "room" ? roomNotes({ people, extras, isPrivate, notes }) : ""
 
   async function payEur(method: "card" | "later") {
     if (!org) return setView("orgs")
@@ -188,7 +226,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
           ? await post("subscribecowork", { org: target, pay: method, period })
           : mode === "cowork-me"
           ? await post("paycowork", { requestId, item: coworkItem, org: target, pay: method })
-          : await post("paybook", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), org: target, pay: method, ...(isGuest ? { guestName, guestEmail } : {}) })
+          : await post("paybook", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), org: target, pay: method, ...(isGuest ? { guestName, guestEmail } : {}), ...(bookingNotes ? { notes: bookingNotes } : {}) })
       if (r.checkoutUrl) {
         window.location.href = r.checkoutUrl
         return
@@ -247,7 +285,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
         const r = await post("guestpass", { requestId, length, start: brusselsIso(date, time), guestName, guestEmail })
         setDone({ kind: "guest", guest: r.guest, emailed: r.emailed, passUrl: r.passUrl, when: whenText(r.start, r.end), price: r.price, balanceAfter: r.balanceAfter })
       } else {
-        const r = await post("book", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), ...(isGuest ? { guestName, guestEmail } : {}) })
+        const r = await post("book", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), ...(isGuest ? { guestName, guestEmail } : {}), ...(bookingNotes ? { notes: bookingNotes } : {}) })
         setDone(
           isGuest
             ? { kind: "guest", guest: r.guest?.name ?? guestName, emailed: r.guest?.emailed ?? null, passUrl: r.guest?.passUrl, when: `${r.room.name}, ${whenText(r.start, r.end)}`, price: r.price, balanceAfter: r.balanceAfter }
@@ -279,11 +317,11 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
     return (
       <OrgForm
         org={editing}
-        onCancel={() => setView("orgs")}
+        onCancel={() => setView(mode === "room" ? "form" : "orgs")}
         onSaved={(saved) => {
           setOrgs((list) => [...(list ?? []).filter((o) => o.id !== saved.id), saved].sort((a, b) => Number(!!a.self) - Number(!!b.self)))
           setOrgId(saved.id)
-          setView("orgs")
+          setView(mode === "room" ? "form" : "orgs")
         }}
       />
     )
@@ -328,7 +366,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
       {options && (
         <div className="space-y-4">
           {options.test && <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">Test mode: invoices go to the test Odoo, cards to Stripe&apos;s sandbox (card 4242 4242 4242 4242), and no room is really booked.</p>}
-          {euroPossible && !options.test && !options.eurOnly && mode !== "cowork-monthly" && (
+          {euroPossible && !options.test && !options.eurOnly && mode !== "cowork-monthly" && mode !== "room" && (
             <div className="grid grid-cols-2 rounded-full border border-border p-1 text-sm" role="radiogroup" aria-label="Pay with">
               {(["tokens", "eur"] as const).map((c) => (
                 <button
@@ -345,7 +383,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </div>
           )}
 
-          {!inEur && options.hasWallet === false && <p className="text-sm text-destructive">You don&apos;t have a token wallet yet: ask Elinor on Discord to set one up.</p>}
+          {!inEur && options.hasWallet === false && (mode !== "room" || quote) && <p className="text-sm text-destructive">You don&apos;t have a token wallet yet: ask Elinor on Discord to set one up.</p>}
 
           {mode === "cowork-me" &&
             (coworkItems.length ? (
@@ -394,6 +432,32 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
                   </span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {mode === "room" && (
+            <div className="space-y-1.5">
+              <Label>Book for</Label>
+              {orgs === null ? (
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              ) : (
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Book for">
+                  {orgs.map((o) => {
+                    const on = !forGuest && orgId === o.id
+                    return (
+                      <button key={o.id} type="button" role="radio" aria-checked={on} onClick={() => (setForGuest(false), setOrgId(o.id), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`max-w-full truncate rounded-full border-2 px-3 py-1.5 text-sm font-medium transition ${on ? "border-primary bg-primary/10 text-foreground" : "border-border text-foreground hover:border-primary/60"}`}>
+                        {o.self ? "Myself" : o.name}
+                      </button>
+                    )
+                  })}
+                  <button type="button" onClick={() => (setEditing(null), setView("org-edit"))} className="rounded-full border-2 border-dashed border-border px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:border-primary/60 hover:text-foreground">
+                    + Add an organisation
+                  </button>
+                  <button type="button" role="radio" aria-checked={forGuest} onClick={() => (setForGuest(true), setRequestId(crypto.randomUUID()))} className={`rounded-full border-2 px-3 py-1.5 text-sm font-medium transition ${forGuest ? "border-primary bg-primary/10 text-foreground" : "border-dashed border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}>
+                    + Someone else
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -447,7 +511,35 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </>
           )}
 
-          {mode !== "cowork-me" && mode !== "cowork-monthly" && (
+          {mode === "room" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2 space-y-1.5">
+                <Label htmlFor="people">Number of people</Label>
+                <Input id="people" type="number" inputMode="numeric" min={1} max={roomInfo?.capacity ?? 200} value={people} placeholder={roomInfo?.capacity ? `Up to ${roomInfo.capacity}` : undefined} onChange={(e) => setPeople(e.target.value)} />
+              </div>
+              <div className="col-span-2 space-y-1.5">
+                <Label htmlFor="date">Date</Label>
+                <Input id="date" type="date" value={date} min={todayInBrussels()} onChange={(e) => (setDate(e.target.value), roomTimesChanged())} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="start">From</Label>
+                <Input id="start" type="time" step={1800} value={time} onChange={(e) => (setTime(e.target.value), roomTimesChanged())} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="duration">Duration</Label>
+                <select id="duration" value={duration} onChange={(e) => (setDuration(Number(e.target.value)), roomTimesChanged())} className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm">
+                  {DURATIONS.map((h) => (
+                    <option key={h} value={h}>
+                      {hoursText(h)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="col-span-2 -mt-1 text-xs text-muted-foreground">Until {endTime}</p>
+            </div>
+          )}
+
+          {mode !== "cowork-me" && mode !== "cowork-monthly" && mode !== "room" && (
             <div className="grid grid-cols-2 gap-3">
               <div className={`space-y-1.5 ${isRoom ? "col-span-2" : ""}`}>
                 <Label htmlFor="date">Date</Label>
@@ -473,6 +565,30 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </div>
           )}
 
+          {mode === "room" && (
+            <>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Options</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {ROOM_OPTIONS.map((o) => (
+                    <label key={o} className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={extras.includes(o)} onChange={(e) => setExtras((x) => (e.target.checked ? [...x, o] : x.filter((y) => y !== o)))} className="h-4 w-4 accent-[var(--primary)]" />
+                      {o}
+                    </label>
+                  ))}
+                  <label className="col-span-2 flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
+                    Private event (not on the public calendar)
+                  </label>
+                </div>
+              </fieldset>
+              <div className="space-y-1.5">
+                <Label htmlFor="notes">Additional notes</Label>
+                <textarea id="notes" value={notes} maxLength={800} rows={3} onChange={(e) => setNotes(e.target.value)} placeholder="Anything we should know or prepare" className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm" />
+              </div>
+            </>
+          )}
+
           {isGuest && (
             <>
               <div className="space-y-1.5">
@@ -487,10 +603,24 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
             </>
           )}
 
+          {mode === "room" && quote && euroPossible && !options.test && !options.eurOnly && (
+            <div className="space-y-1.5">
+              <Label>Pay with</Label>
+              <div className="grid grid-cols-2 rounded-full border border-border p-1 text-sm" role="radiogroup" aria-label="Pay with">
+                {(["eur", "tokens"] as const).map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={currency === c} onClick={() => chooseCurrency(c)} className={`min-h-9 rounded-full font-medium transition ${currency === c ? "bg-foreground text-background" : "text-foreground hover:bg-muted"}`}>
+                    {c === "tokens" ? "Tokens" : "Euros"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {inEur && eurQuote && (
             <>
               <EurSummary quote={eurQuote} label={eurLabel} />
-              <InvoiceToRow org={org} onClick={() => orgs && setView("orgs")} />
+              {/* Booking for themselves or an organisation: that's who we invoice. For someone else: they choose. */}
+              {(mode !== "room" || isGuest) && <InvoiceToRow org={org} onClick={() => orgs && setView("orgs")} />}
             </>
           )}
 

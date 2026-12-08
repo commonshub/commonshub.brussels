@@ -32,11 +32,8 @@ export function TestDashboard({ user, paid }: { user: TestUser; paid?: string })
       <div className="mt-6 grid items-start gap-4 sm:grid-cols-2">
         {who && <CoworkBox who={who} guest={false} text="Coworking for today, or unlimited coworking every month, paid in euros." />}
         <ActionToggle icon={<Presentation className="h-6 w-6 text-primary" />} title="Book a room" text="A room, paid in euros, for you or a guest.">
-          <HubBookingButton mode="room-me" className={ACTION}>
-            For me
-          </HubBookingButton>
-          <HubBookingButton mode="room-guest" className={ACTION}>
-            For a guest
+          <HubBookingButton mode="room" className={ACTION}>
+            Book a room
           </HubBookingButton>
         </ActionToggle>
       </div>
