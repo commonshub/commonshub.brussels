@@ -15,6 +15,7 @@ export function BankTransferDetails({
   amountEur,
   frequency,
   structured,
+  appCopy = true,
 }: {
   /** Transfer message; a page for one expense passes its own reference. */
   message?: string
@@ -24,6 +25,8 @@ export function BankTransferDetails({
   frequency?: string
   /** A Belgian structured communication ("+++123/4567/89012+++"), instead of the message. */
   structured?: string
+  /** The "Copy for banking app" button; /pay puts a small one under its QR code instead. */
+  appCopy?: boolean
 } = {}) {
   const [copied, setCopied] = useState<string | null>(null)
 
@@ -87,7 +90,7 @@ export function BankTransferDetails({
         ))}
       </dl>
       {/* The payment payload fills in a one-off transfer; a standing order is set up by hand. */}
-      {!frequency && (
+      {!frequency && appCopy && (
       <Button
         type="button"
         variant="outline"

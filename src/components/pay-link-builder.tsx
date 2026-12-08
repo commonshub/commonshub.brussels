@@ -2,10 +2,8 @@
 
 import { useEffect, useState } from "react"
 import QRCode from "qrcode"
-import { Check, Link2 } from "lucide-react"
-
 import { BankTransferDetails } from "@/components/bank-transfer-details"
-import { Button } from "@/components/ui/button"
+import { CopyLinkButton, CopyQrData } from "@/components/pay-copy"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { epcQrPayload } from "@/lib/bank-details"
@@ -30,7 +28,6 @@ export function PayLinkBuilder() {
   const [amount, setAmount] = useState("")
   const [description, setDescription] = useState("")
   const [qr, setQr] = useState("")
-  const [copied, setCopied] = useState(false)
 
   const value = parseAmount(amount) ?? undefined
   const structured = structuredCommunication(description) ?? undefined
@@ -38,30 +35,21 @@ export function PayLinkBuilder() {
   const message = structured ? undefined : freeCommunication(description)
   const path = payLinkPath(amount, description)
 
+  const payload = epcQrPayload(value, message, structured)
   useEffect(() => {
     let live = true
-    QRCode.toString(epcQrPayload(value, message, structured), { type: "svg", errorCorrectionLevel: "M", margin: 0 })
+    QRCode.toString(payload, { type: "svg", errorCorrectionLevel: "M", margin: 0 })
       .then((svg) => live && setQr(svg))
       .catch(() => {})
     return () => {
       live = false
     }
-  }, [value, message, structured])
+  }, [payload])
 
   // The address bar is the link to share.
   useEffect(() => {
     window.history.replaceState(null, "", path)
   }, [path])
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${path}`)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      /* the address bar has it */
-    }
-  }
 
   return (
     <div className="mt-6 flex flex-col items-center gap-6 rounded-2xl border border-border bg-card p-6">
@@ -77,13 +65,11 @@ export function PayLinkBuilder() {
         {amount.trim() && !value && <p className="text-sm text-destructive sm:col-span-2">An amount in euros, like 50 or 12.50.</p>}
       </div>
       <div className="w-48 rounded-xl bg-white p-3" role="img" aria-label="QR code for your banking app, with every detail filled in" dangerouslySetInnerHTML={{ __html: qr }} />
-      <BankTransferDetails amountEur={value} message={message} structured={structured} />
+      <CopyQrData payload={payload} />
+      <BankTransferDetails amountEur={value} message={message} structured={structured} appCopy={false} />
       <div className="flex w-full max-w-md flex-col items-center gap-2 border-t border-border pt-4">
         <p className="w-full break-all text-center font-mono text-xs text-muted-foreground">commonshub.brussels{path}</p>
-        <Button type="button" onClick={copyLink}>
-          {copied ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
-          {copied ? "Link copied" : "Copy the link to share"}
-        </Button>
+        <CopyLinkButton path={path} label="Copy the link to share" />
       </div>
     </div>
   )
