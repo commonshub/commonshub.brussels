@@ -17,8 +17,8 @@ import { loadDoorVisitors } from "./door-today"
 import { brusselsMs, dayKey } from "./events-board-format"
 import { checkInsOn, checkOutsOn } from "./hub-checkins"
 import { RECURRING, staleRecurring } from "./hub-recurring"
-import { loadTasks, TASKLIST_URL } from "./hub-tasklist"
-import { andList, personKey, stillHere, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
+import { loadTasks, personPubkey, TASKLIST_URL } from "./hub-tasklist"
+import { andList, orderTodos, personKey, stillHere, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
 import { REWARD_PER_HOUR } from "./shifts-service"
 import { minutesOf, SHIFT_LEAD_MINUTES, shiftFor, START_STEP, uncovered, type TabletBooking, type TabletDay } from "./tablet"
 import { loadTablet, readIntro } from "./tablet-data"
@@ -189,6 +189,7 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
   const t = now.getTime()
   const stale = new Set(staleRecurring(RECURRING, tasks.t, t).map((x) => x.id))
   const current = today.shifts.filter((s) => s.startMs <= t && s.endMs > t)
+  const myKey = opts.me ? (() => { try { return personPubkey(opts.me!) } catch { return undefined } })() : undefined
   const joinShift = current.length ? joinFrom(Math.max(...current.map((s) => s.endMs)), day, t) : null
   return {
     day,
@@ -203,7 +204,8 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
     shifts,
     gaps: gapsOf(today, now.getTime()),
     // Not a recurring todo left open from an earlier day (Sunday's trash on Monday): those are being removed.
-    todos: tasks.t.filter((t) => !t.done && !stale.has(t.id)).sort((a, b) => a.createdAt - b.createdAt),
+    todos: orderTodos(tasks.t.filter((t) => !t.done && !stale.has(t.id)), myKey),
+    ...(myKey ? { myTaskKey: myKey } : {}),
     // Done today (in Brussels), latest first.
     doneToday: tasks.t.filter((t) => t.done && !!t.doneAt && dayKey(t.doneAt) === day).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)),
     ...(tasks.ok ? {} : { todosUnavailable: true }),

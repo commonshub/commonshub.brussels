@@ -37,10 +37,32 @@ export interface HubTask {
   createdBy?: string
   /** Who took it on (claimed), if anyone. */
   assignee?: string
+  /** The assignee's and the creator's tasklist keys (public on the relays): "assigned to you", and who may delete it. */
+  assigneeKey?: string
+  creatorKey?: string
+  /** Comments (details), oldest first, as on tasklist.sh. */
+  comments?: HubComment[]
   done: boolean
   doneAt?: number
   /** Who did it: one name per person who marked it done. */
   doneBy: string[]
+}
+
+export interface HubComment {
+  id: string
+  by: string
+  /** Milliseconds. */
+  at: number
+  text: string
+}
+
+/**
+ * The todo list's order: newest first, except that a todo assigned to you
+ * (myKey: your tasklist key) comes first, and one someone else took goes last.
+ */
+export function orderTodos<T extends Pick<HubTask, "createdAt" | "assigneeKey" | "assignee">>(tasks: T[], myKey?: string): T[] {
+  const group = (t: T) => (t.assigneeKey && myKey && t.assigneeKey === myKey ? 0 : t.assignee ? 2 : 1)
+  return [...tasks].sort((a, b) => group(a) - group(b) || b.createdAt - a.createdAt)
 }
 
 export interface HubEvent {
@@ -103,8 +125,10 @@ export interface HubToday {
   events: HubEvent[]
   shifts: HubShift[]
   gaps: HubGap[]
-  /** Open todos first (oldest first), then today's done ones. */
+  /** Open todos: yours first, then newest first, those someone else took last (orderTodos). */
   todos: HubTask[]
+  /** On /today: your tasklist key, to tell the todos assigned to you. */
+  myTaskKey?: string
   doneToday: HubTask[]
   /** The tasklist is unreachable right now. */
   todosUnavailable?: boolean

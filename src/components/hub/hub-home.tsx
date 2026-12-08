@@ -40,6 +40,7 @@ type Mode = "tablet" | "me"
 /** What signing up as a steward is for: an event, or a shift under way, or a new one. */
 type StewardTarget = Pick<HubEvent, "title" | "rooms" | "shift" | "reward"> & { eyebrow?: string }
 type Sheet =
+  | { kind: "todo"; id: string }
   | { kind: "done"; task: HubTask }
   | { kind: "claim"; task: HubTask }
   | { kind: "add"; title: string }
@@ -345,6 +346,127 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
   )
 }
 
+// ── a todo, opened: its details (comments, as on tasklist.sh), take it, mark it done, delete it ──
+
+const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })
+
+function TodoSheet({ task, data, mode, me, close, open, act, refresh }: { task: HubTask; data: HubToday; mode: Mode; me?: HubPerson; close: () => void; open: (s: Sheet) => void; act: (body: unknown, done: string) => Promise<string | null>; refresh: () => Promise<void> }) {
+  const canAct = mode === "me" ? !!me : data.trusted
+  const [text, setText] = useState("")
+  const [by, setBy] = useState<HubPerson[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const comments = task.comments ?? []
+  const mine = !!task.assigneeKey && task.assigneeKey === data.myTaskKey
+
+  async function comment() {
+    if (!text.trim()) return
+    setBusy(true)
+    setError(null)
+    const r = await post("/api/hub/action", { type: "comment", taskId: task.id, text, ...(mode === "tablet" && by[0] ? { by: by[0] } : {}) })
+    setBusy(false)
+    if (!r.ok) return setError(r.error ?? "Please try again")
+    setText("")
+    await refresh()
+  }
+  async function remove() {
+    setBusy(true)
+    setError(null)
+    const e = await act({ type: "delete", taskId: task.id }, `Deleted: “${task.title}”`)
+    setBusy(false)
+    if (e) setError(e)
+  }
+
+  return (
+    <Modal eyebrow="To do" title={task.title} onClose={close}>
+      <p className="-mt-3 text-[#60514F]">
+        {task.createdBy ? `Added by ${task.createdBy}, ` : "Added "}
+        {when(task.createdAt)}
+        {task.done ? ` · done${task.doneBy.length ? ` by ${andList(task.doneBy)}` : ""}` : task.assignee ? ` · ${mine ? "you're" : `${task.assignee} is`} on it` : ""}
+      </p>
+
+      {!task.done && canAct && (
+        <div className="grid grid-cols-2 gap-2">
+          {!task.assignee && (
+            <Chip selected={false} onClick={() => (me ? act({ type: "claim", taskId: task.id }, "It's yours, thank you!") : open({ kind: "claim", task }))}>
+              I&apos;ll do it
+            </Chip>
+          )}
+          <Chip selected={false} onClick={() => (me ? act({ type: "done", taskId: task.id }, `Done, thank you! “${task.title}”`) : open({ kind: "done", task }))}>
+            Mark as done
+          </Chip>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-3">
+        <h3 className="text-lg font-semibold">Details</h3>
+        {comments.length === 0 && <p className="text-[#60514F]">Nothing yet. Add what someone picking it up should know.</p>}
+        <ul className="flex flex-col gap-3">
+          {comments.map((c) => (
+            <li key={c.id} className="rounded-2xl bg-[#FAF4EF] p-3">
+              <p className="text-sm text-[#60514F]">
+                <strong className="text-[#2B1E1C]">{c.by}</strong> · {when(c.at)}
+              </p>
+              <p className="mt-1 whitespace-pre-line break-words">{c.text}</p>
+            </li>
+          ))}
+        </ul>
+        {canAct && (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void comment()
+            }}
+          >
+            <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} rows={3} aria-label="Add details or a comment" placeholder="Add details or a comment" className="w-full rounded-2xl border-2 border-[#EFE2D8] p-3 text-lg outline-none focus:border-[#2B1E1C]" />
+            {mode === "tablet" && text.trim() && (
+              <>
+                <p className="text-sm text-[#60514F]">Who&apos;s writing? (Optional)</p>
+                <PeoplePicker visitors={data.visitors} value={by} onChange={setBy} label="In the space today" />
+              </>
+            )}
+            {text.trim() && (
+              <button type="submit" disabled={busy} className="press h-12 self-end rounded-xl bg-[#2B1E1C] px-5 font-semibold text-white disabled:opacity-50">
+                {busy ? "Adding…" : "Add"}
+              </button>
+            )}
+          </form>
+        )}
+      </div>
+
+      {error && <p className="font-semibold text-[#B83300]">{error}</p>}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE2D8] pt-4">
+        {mode === "me" ? (
+          <a href={data.tasklistUrl} target="_blank" rel="noreferrer" className="text-sm text-[#60514F] underline">
+            Open on tasklist.sh
+          </a>
+        ) : (
+          <span />
+        )}
+        {canAct &&
+          (confirmDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">Delete this todo?</span>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="press h-11 rounded-xl border-2 border-[#EFE2D8] px-4 font-semibold">
+                Keep it
+              </button>
+              <button type="button" disabled={busy} onClick={() => void remove()} className="press h-11 rounded-xl bg-[#B83300] px-4 font-semibold text-white disabled:opacity-50">
+                {busy ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmDelete(true)} className="text-sm font-semibold text-[#B83300] underline">
+              Delete
+            </button>
+          ))}
+      </div>
+    </Modal>
+  )
+}
+
 // ── the screen ──────────────────────────────────────────────────────────────
 
 export function HubHome({ initial, mode, embedded = false }: { initial: HubToday; mode: Mode; embedded?: boolean }) {
@@ -624,9 +746,12 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
                   aria-label={`Mark “${t.title}” as done`}
                   className="h-9 w-9 shrink-0 rounded-lg border-[2.5px] border-[#8A857D] disabled:opacity-40"
                 />
-                <span className="min-w-0 flex-1 text-lg">{t.title}</span>
+                <button type="button" onClick={() => setSheet({ kind: "todo", id: t.id })} className="min-w-0 flex-1 text-left">
+                  <span className="block text-lg hover:underline">{t.title}</span>
+                  {!!t.comments?.length && <span className="block text-sm font-semibold text-[#B83300]">More info · {plural(t.comments.length, "comment")}</span>}
+                </button>
                 {t.assignee ? (
-                  <span className="shrink-0 text-sm text-[#60514F]">{t.assignee} is on it</span>
+                  <span className="shrink-0 text-sm text-[#60514F]">{t.assigneeKey && t.assigneeKey === data.myTaskKey ? "You're on it" : `${t.assignee} is on it`}</span>
                 ) : (
                   canAct && (
                     <button type="button" onClick={() => (meAsPerson ? act({ type: "claim", taskId: t.id }, "It's yours, thank you!") : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
@@ -653,7 +778,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
 
   const sheets = sheet && (
     <Sheets
-      key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind === "event" ? `e${sheet.event.id}` : sheet.kind}
+      key={sheet.kind === "profile" ? `p${sheet.visitor.key}` : sheet.kind === "event" ? `e${sheet.event.id}` : sheet.kind === "todo" ? `t${sheet.id}` : sheet.kind}
       sheet={sheet}
       data={data}
       mode={mode}
@@ -1135,6 +1260,11 @@ function Sheets({
   const v = data.visitors
 
   switch (sheet.kind) {
+    case "todo": {
+      const task = data.todos.find((t) => t.id === sheet.id) ?? data.doneToday.find((t) => t.id === sheet.id)
+      if (!task) return null
+      return <TodoSheet task={task} data={data} mode={mode} me={me} close={close} open={open} act={act} refresh={refresh} />
+    }
     case "profile":
       return (
         <Profile
