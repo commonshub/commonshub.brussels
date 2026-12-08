@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { brusselsIso, icsFor, nextHalfHour, plusHours, roomNotes, todayInBrussels, nowTimeInBrussels, whenText } from "@/lib/hub-booking"
 import type { BotInvoice } from "@/lib/invoice-payment"
+import { DURATIONS, NotesField, RoomChoice, RoomExtras, WhenFields } from "@/components/booking/room-fields"
 import { eur, EurSummary, type EurQuote, InvoiceConfirmation, InvoiceToRow, loadOrgs, type Org, OrgForm, OrgPicker, PayChoice } from "@/components/dashboard/euro-payment"
 
 /**
@@ -73,9 +74,6 @@ const TITLES: Record<Mode, string> = {
 }
 
 /** What can come with a room (told to the hub in the booking's notes). */
-const ROOM_OPTIONS = ["Projector", "Whiteboard", "Facilitation kit", "Coffee & tea", "Snacks"] as const
-const DURATIONS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-const hoursText = (h: number) => (h === 0.5 ? "30 min" : `${h} hour${h === 1 ? "" : "s"}`)
 
 export function HubBookingButton({ mode, children, className }: { mode: Mode; children: React.ReactNode; className?: string }) {
   const [open, setOpen] = useState(false)
@@ -488,71 +486,34 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2">{field("date", "Date", <Input id="date" type="date" value={date} min={todayInBrussels()} onChange={(e) => (setDate(e.target.value), roomTimesChanged())} />)}</div>
-        {field("start", "From", <Input id="start" type="time" step={1800} value={time} onChange={(e) => (setTime(e.target.value), roomTimesChanged())} />)}
-        {field(
-          "duration",
-          "Duration",
-          <select id="duration" value={duration} onChange={(e) => (setDuration(Number(e.target.value)), roomTimesChanged())} className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm">
-            {DURATIONS.map((h) => (
-              <option key={h} value={h}>
-                {hoursText(h)}
-              </option>
-            ))}
-          </select>,
-        )}
-        <p className="col-span-2 -mt-1 text-xs text-muted-foreground">Until {endTime}</p>
-        <div className="col-span-2">{field("people", "Number of people", <Input id="people" type="number" inputMode="numeric" min={1} max={500} value={people} onChange={(e) => setPeople(e.target.value)} />)}</div>
-      </div>
+      <WhenFields
+        date={date}
+        time={time}
+        duration={duration}
+        endTime={endTime}
+        people={people}
+        onDate={(v) => (setDate(v), roomTimesChanged())}
+        onTime={(v) => (setTime(v), roomTimesChanged())}
+        onDuration={(v) => (setDuration(v), roomTimesChanged())}
+        onPeople={setPeople}
+      />
 
-      <div className="space-y-1.5">
-        <Label>Room</Label>
-        {avail === null ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Checking which rooms are free…
-          </p>
-        ) : (
-          <div className="grid gap-2" role="radiogroup" aria-label="Room">
-            {o.rooms.map((r) => {
-              const a = avail[r.slug]
-              const on = room === r.slug
-              const tooSmall = !!r.capacity && Number(people) > r.capacity
-              const cost = !a?.available ? null : inEur ? (a.eur ? <EurPrice q={a.eur} /> : null) : a.price !== undefined ? tokens(a.price) : null
-              return (
-                <button key={r.slug} type="button" role="radio" aria-checked={on} disabled={!a?.available} onClick={() => (setRoom(r.slug), setCredits(undefined), setRequestId(crypto.randomUUID()))} className={`flex items-center justify-between gap-3 rounded-xl border-2 p-3 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}>
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-foreground">{r.name}</span>
-                    <span className={`block text-xs ${tooSmall ? "text-destructive" : "text-muted-foreground"}`}>{a && !a.available ? a.reason || "Not free then" : r.capacity ? `Up to ${r.capacity} ${r.capacity === 1 ? "person" : "people"}` : r.bookableFromNote || ""}</span>
-                  </span>
-                  {cost && <span className="shrink-0 text-right font-medium text-foreground">{cost}</span>}
-                </button>
-              )
-            })}
-            {!Object.keys(avail).length && <p className="text-sm text-muted-foreground">Rooms are booked by half hours: start on :00 or :30.</p>}
-          </div>
-        )}
-      </div>
+      <RoomChoice
+        rooms={o.rooms.map((r) => ({ ...r, note: r.bookableFromNote }))}
+        avail={avail}
+        room={room}
+        people={people}
+        onPick={(slug) => (setRoom(slug), setCredits(undefined), setRequestId(crypto.randomUUID()))}
+        cost={(slug) => {
+          const a = avail?.[slug]
+          return inEur ? (a?.eur ? <EurPrice q={a.eur} /> : null) : a?.price !== undefined ? tokens(a.price) : null
+        }}
+      />
 
       {field("title", "What for", <Input id="title" value={title} maxLength={100} placeholder="e.g. Workshop" onChange={(e) => setTitle(e.target.value)} />)}
 
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Options</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {ROOM_OPTIONS.map((x) => (
-            <label key={x} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={extras.includes(x)} onChange={(e) => setExtras((l) => (e.target.checked ? [...l, x] : l.filter((y) => y !== x)))} className="h-4 w-4 accent-[var(--primary)]" />
-              {x}
-            </label>
-          ))}
-          <label className="col-span-2 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
-            Private event (not on the public calendar)
-          </label>
-        </div>
-        <p className="text-xs text-muted-foreground">The options you select are charged separately, based on the number of people.</p>
-      </fieldset>
-      {field("notes", "Additional notes", <textarea id="notes" value={notes} maxLength={800} rows={3} onChange={(e) => setNotes(e.target.value)} placeholder="Anything we should know or prepare" className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm" />)}
+      <RoomExtras extras={extras} onExtras={setExtras} isPrivate={isPrivate} onPrivate={setIsPrivate} />
+      <NotesField value={notes} onChange={setNotes} />
     </>
   )
 

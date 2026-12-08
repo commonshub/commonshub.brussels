@@ -22,18 +22,19 @@ export function SignInDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 }
 
 /** The sign-in steps on a page (/book's "As a member"), without the dialog around them. */
+/** On a page (not a dialog): straight to the email address, Discord as a link below. */
 export function SignInInline() {
   return (
     <Dialog open modal={false}>
       <div className="space-y-4">
-        <SignInFlow />
+        <SignInFlow inline />
       </div>
     </Dialog>
   )
 }
 
-function SignInFlow() {
-  const [step, setStep] = useState<"choose" | "email" | "code">("choose")
+function SignInFlow({ inline = false }: { inline?: boolean }) {
+  const [step, setStep] = useState<"choose" | "email" | "code">(inline ? "email" : "choose")
   const [email, setEmail] = useState("")
   const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
@@ -101,14 +102,27 @@ function SignInFlow() {
             <Input id="signin-email" type="email" autoComplete="email" required value={email} maxLength={200} onChange={(e) => setEmail(e.target.value)} autoFocus />
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex justify-between gap-2">
-            <Button type="button" variant="outline" onClick={() => (setError(null), setStep("choose"))}>
-              Back
-            </Button>
-            <Button type="submit" disabled={busy || !email.trim()}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send me a code
-            </Button>
-          </div>
+          {inline ? (
+            <>
+              <Button type="submit" className="w-full" disabled={busy || !email.trim()}>
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send me a code
+              </Button>
+              <p className="text-center text-sm">
+                <button type="button" className="text-primary underline" onClick={() => signIn("discord", { callbackUrl: window.location.href })}>
+                  Sign in with Discord instead
+                </button>
+              </p>
+            </>
+          ) : (
+            <div className="flex justify-between gap-2">
+              <Button type="button" variant="outline" onClick={() => (setError(null), setStep("choose"))}>
+                Back
+              </Button>
+              <Button type="submit" disabled={busy || !email.trim()}>
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send me a code
+              </Button>
+            </div>
+          )}
         </form>
       </>
     )
