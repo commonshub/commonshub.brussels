@@ -57,7 +57,15 @@ export function avatarsFromHome(html: string): Map<string, string> {
 export function todaysVisitors(log: DoorLogEntry[], avatars: Map<string, string>, now: Date, me?: { username: string; avatar: string | null }, profiles: Map<string, string> = new Map()): DoorVisitor[] {
   const today = day(now.getTime())
   const byKey = new Map<string, DoorVisitor>()
-  for (const e of log) {
+  // Opening from the website logs only a username, no Discord id: find it by that username,
+  // from the door's other entries or the community's list, so the member shows once.
+  const isId = (id?: string) => !!id && /^\d{5,25}$/.test(id)
+  const idByUsername = new Map<string, string>()
+  for (const [id, username] of profiles) idByUsername.set(username.toLowerCase(), id)
+  for (const e of log) if (isId(e.userId) && e.username) idByUsername.set(e.username.toLowerCase(), e.userId!)
+  for (const raw of log) {
+    const member = raw.method !== "signature" || /member/i.test(raw.reason ?? "")
+    const e = isId(raw.userId) || !member ? raw : { ...raw, userId: idByUsername.get((raw.username || raw.name || "").trim().toLowerCase()) ?? raw.userId }
     const at = Date.parse(e.timestamp)
     const name = (e.name || e.username || "").trim()
     if (e.status !== "granted" || !name || !Number.isFinite(at) || day(at) !== today || /^token user$/i.test(name)) continue

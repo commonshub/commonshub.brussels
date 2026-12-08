@@ -46,6 +46,22 @@ describe("todaysVisitors", () => {
     expect(vs[0].profileUrl).toBe("/members/leen8610")
   })
 
+  test("opening from the website logs only a username: the same member as their other entries, shown once", () => {
+    const day = [
+      { timestamp: "2026-12-08T07:36:32Z", status: "granted", name: "Xavier", username: "xdamman", userId: "689614876515237925", method: "shortcut" },
+      { timestamp: "2026-12-08T09:06:58Z", status: "granted", name: "xdamman", method: "signature", reason: "Member (website)" },
+      { timestamp: "2026-12-08T09:30:00Z", status: "granted", name: "leen8610", method: "signature", reason: "Member (website)" },
+      { timestamp: "2026-12-08T09:40:00Z", status: "granted", name: "xdamman", method: "signature", reason: "Guest pass" },
+    ]
+    const vs = todaysVisitors(day, new Map(), new Date("2026-12-08T12:00:00Z"), undefined, new Map([["618897639836090398", "leen8610"]]))
+    expect(vs.map((v) => [v.name, v.discordId ?? null, v.guest])).toEqual([
+      ["Xavier", "689614876515237925", false],
+      ["leen8610", "618897639836090398", false],
+      ["xdamman", null, true],
+    ])
+    expect(vs[0].lastSeenAt).toBe(Date.parse("2026-12-08T09:06:58Z"))
+  })
+
   test("21:30 UTC on the 25th is already the 26th in Brussels in summer time", () => {
     const vs = todaysVisitors([{ timestamp: "2026-06-25T22:30:00Z", status: "granted", name: "Early", userId: "9" }], new Map(), new Date("2026-06-26T08:00:00Z"))
     expect(vs.map((v) => v.name)).toEqual(["Early"])
