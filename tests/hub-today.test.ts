@@ -4,6 +4,8 @@
 import { describe, expect, jest, test } from "@jest/globals"
 
 // What hub-today reads from the outside world is not needed for these rules.
+jest.mock("@/lib/nostr-trust", () => ({ trustedKeys: async () => new Set<string>() }))
+jest.mock("@/lib/nostr-server", () => ({ siteIdentity: () => null }))
 jest.mock("@/lib/day-data", () => ({ lookupMember: async () => null }))
 jest.mock("@/lib/door-today", () => ({ loadDoorVisitors: async () => [] }))
 jest.mock("@/lib/hub-checkins", () => ({ checkInsOn: async () => [] }))

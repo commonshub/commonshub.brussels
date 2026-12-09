@@ -3,6 +3,7 @@
  */
 import { describe, expect, jest, test } from "@jest/globals"
 
+jest.mock("@/lib/nostr-trust", () => ({ trustedKeys: async () => new Set<string>() }))
 jest.mock("@/lib/hub-tasklist", () => ({ addTask: async () => ({}), loadTasks: async () => [] }))
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { dueRecurring, staleRecurring, RECURRING } = require("@/lib/hub-recurring") as typeof import("@/lib/hub-recurring")

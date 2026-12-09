@@ -53,6 +53,31 @@ the author's key appears as a `p` tag in a kind 31926 attestation published
 by an allow-listed key. So: allow-list your app's key once, and the members
 it attests can write with their own keys. Drop a `p` tag to revoke.
 
+### Devices: the hub's tablet
+
+The hub's tablet has its own key, made on the tablet and kept there. When a
+steward pairs it, the site attests that key: kind 31926,
+`d = hub-device:<pubkey>`, one `p` tag, `["role","hub-device"]`,
+`content = {"name":"Hub tablet","device":true}`. Republished without the `p`
+tag, it's revoked. Readers that only want members should skip `d` values that
+don't start with `discord:`.
+
+## Today at the hub: todos and check-ins
+
+Every device signs its own events (a member's browser, the tablet) and keeps
+them in a local outbox until a relay takes them, so the app works offline.
+
+- **Todos** are a [tasklist.sh](https://tasklist.sh/llms.txt) list (kinds
+  2100–2103, `["t","<list id>"]`) on public relays. Each event names who it's
+  for: `["name","Ana"]`, plus `["discord","<user id>"]` for a member (the
+  tablet signs for whoever is standing there). On the site, a key it attests
+  may also delete or unclaim a todo another device made; tasklist.sh keeps its
+  own rule (only the creator, only the assignee).
+- **Check-ins and check-outs**: kind 30078 on the community relays,
+  `["t","hub-checkin:<YYYY-MM-DD>"]` (or `hub-checkout:`), the content
+  encrypted to the site's key (NIP-44): the relays don't see who was at the
+  hub. The site counts them only from keys it attests.
+
 ## Shifts (NIP-52)
 
 - **Occurrence — kind 31923** (signed by the coordinator: the Discord bot,

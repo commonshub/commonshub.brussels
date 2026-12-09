@@ -40,6 +40,9 @@ export interface HubTask {
   /** The assignee's and the creator's tasklist keys (public on the relays): "assigned to you", and who may delete it. */
   assigneeKey?: string
   creatorKey?: string
+  /** Their Discord ids, when the event says (a device signs for whoever it names). */
+  assigneeDiscordId?: string
+  creatorDiscordId?: string
   /** Comments (details), oldest first, as on tasklist.sh. */
   comments?: HubComment[]
   done: boolean
@@ -56,12 +59,19 @@ export interface HubComment {
   text: string
 }
 
+/** Is this todo assigned to you: by your Discord id (signed on any device), your old derived key, or this device's key. */
+export function isMine(t: Pick<HubTask, "assigneeKey"> & { assigneeDiscordId?: string }, me: { myTaskKey?: string; discordId?: string; deviceKey?: string }): boolean {
+  if (t.assigneeDiscordId) return !!me.discordId && t.assigneeDiscordId === me.discordId
+  return !!t.assigneeKey && (t.assigneeKey === me.myTaskKey || t.assigneeKey === me.deviceKey)
+}
+
 /**
- * The todo list's order: newest first, except that a todo assigned to you
- * (myKey: your tasklist key) comes first, and one someone else took goes last.
+ * The todo list's order: newest first, except that a todo assigned to you comes first, and one
+ * someone else took goes last. `mine`: your tasklist key (older todos), or a test.
  */
-export function orderTodos<T extends Pick<HubTask, "createdAt" | "assigneeKey" | "assignee">>(tasks: T[], myKey?: string): T[] {
-  const group = (t: T) => (t.assigneeKey && myKey && t.assigneeKey === myKey ? 0 : t.assignee ? 2 : 1)
+export function orderTodos<T extends Pick<HubTask, "createdAt" | "assigneeKey" | "assignee"> & { assigneeDiscordId?: string }>(tasks: T[], mine?: string | ((t: T) => boolean)): T[] {
+  const isMine = typeof mine === "function" ? mine : (t: T) => !!t.assigneeKey && !!mine && t.assigneeKey === mine
+  const group = (t: T) => (isMine(t) ? 0 : t.assignee ? 2 : 1)
   return [...tasks].sort((a, b) => group(a) - group(b) || b.createdAt - a.createdAt)
 }
 
@@ -127,8 +137,14 @@ export interface HubToday {
   gaps: HubGap[]
   /** Open todos: yours first, then newest first, those someone else took last (orderTodos). */
   todos: HubTask[]
-  /** On /today: your tasklist key, to tell the todos assigned to you. */
+  /** On /today: your tasklist key (todos assigned before devices signed), to tell the todos assigned to you. */
   myTaskKey?: string
+  /** The keys the site vouches for (members' devices, the hub's tablet): their deletes and check-ins count. */
+  trustedKeys?: string[]
+  /** Todos not to show (a recurring one left open from an earlier day, being removed). */
+  hiddenTaskIds?: string[]
+  /** The site's key: check-ins are encrypted to it. */
+  sitePubkey?: string
   doneToday: HubTask[]
   /** The tasklist is unreachable right now. */
   todosUnavailable?: boolean
