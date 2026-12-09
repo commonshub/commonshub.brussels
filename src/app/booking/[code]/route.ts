@@ -13,7 +13,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
  * For a pass, a small page first: a link preview (what and when, from the bot's summary, never who)
  * that sends the browser on at once. Anything else (a door link) is a plain redirect.
  */
-export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
+export async function GET(_req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params
   const base = botBase()
   if (!SHORT_CODE_RE.test(code) || !base) return new NextResponse("This link doesn't exist.", { status: 404 })
@@ -25,8 +25,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const { from, until } = passWindow(summary.startTime, summary.duration)
   const title = `${passLabel(summary)}: ${passWhen(from, until)}`
   const description = "Commons Hub Brussels, Rue de la Madeleine 51, right in front of Brussels Central Station. Open this link to open the door."
-  const origin = new URL(req.url).origin.replace(/^http:\/\/(?!localhost)/, "https://")
-  const self = `${origin}/booking/${code}`
+  // Behind the proxy req.url is the container's own address: the public one, like metadataBase.
+  const self = `https://commonshub.brussels/booking/${code}`
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
