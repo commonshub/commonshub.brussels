@@ -25,6 +25,10 @@ export function PassView() {
   useEffect(() => {
     const read = () => setPass(parsePass(window.location.hash))
     read()
+    // Opened from a short link (/booking/<code>): show that in the address bar, not the long signed one
+    // (it comes back here on reload or when shared).
+    const short = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("s")
+    if (short && /^[A-Za-z0-9]{6,8}$/.test(short)) window.history.replaceState(null, "", `/booking/${short}`)
     window.addEventListener("hashchange", read)
     const timer = setInterval(() => setNow(new Date()), 30000)
     return () => {
