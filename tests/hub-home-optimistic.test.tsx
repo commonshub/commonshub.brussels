@@ -74,3 +74,14 @@ test("if the server says no, it says so and the todo comes back", async () => {
   await act(async () => posts[0].answer({ error: "Nope" }))
   expect(screen.getByText(/Not saved: Nope/)).toBeTruthy()
 })
+
+test("on /today: Check in until you're in, then Check someone in (never both)", () => {
+  const { unmount } = render(<HubHome initial={today()} mode="me" embedded />)
+  expect(screen.getByText("Check in")).toBeTruthy()
+  expect(screen.queryByText("Check someone in")).toBeNull()
+  unmount()
+  const leen = { key: "k1", name: "Leen", discordId: "1", avatar: null, arrivedAt: now - 30_000 } as HubToday["visitors"][number]
+  render(<HubHome initial={today({ visitors: [...today().visitors, leen], peopleCount: 2 })} mode="me" embedded />)
+  expect(screen.queryByText("Check in")).toBeNull()
+  expect(screen.getByText("Check someone in")).toBeTruthy()
+})

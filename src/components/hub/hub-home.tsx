@@ -650,7 +650,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
   )
 
   /** On /today, a member also checks in someone who came in with them (the door didn't see them), as on the tablet. */
-  const checkOtherTile = mode === "me" && canAct && (
+  const checkOtherTile = mode === "me" && canAct && !!myVisit && (
     <button type="button" onClick={() => setSheet({ kind: "checkin", other: true })} className="press flex w-[76px] flex-col items-center gap-1 text-center">
       <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-[#B9A79C] text-2xl font-light leading-none text-[#60514F]">
         +1
