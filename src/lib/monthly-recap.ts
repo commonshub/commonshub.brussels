@@ -310,15 +310,41 @@ export function noteFor(tx: Pick<TokenTx, "amount" | "timestamp">, notes: Transf
  * and transfers they made are spent. A transfer names the other member when
  * their account is known (`names`: address → name).
  */
-export function tokenLines(txs: TokenTx[], address: string | null, names = new Map<string, string>(), notes: TransferNote[] = []): { received: TokenLine[]; spent: TokenLine[] } {
+/** How far apart a movement and its undoing can be. */
+const REVERSAL_WINDOW_S = 7 * 86_400
+
+/**
+ * Movements on their account that undo each other, to leave out: tokens sent or burnt and then
+ * the same amount issued back to them (or issued and then burnt), with no reason on either.
+ * A correction (tokens sent to a wrong address, issued back the next day), not something they
+ * did. `context`: the months around, so a pair across two months is still found.
+ */
+export function reversals(txs: TokenTx[], address: string, notes: TransferNote[] = [], context: TokenTx[] = [], names = new Map<string, string>()): Set<TokenTx> {
+  const me = address.toLowerCase()
+  // No reason, no note, and not sent to a member we know (that's a real transfer).
+  const silent = (tx: TokenTx) => !(tx.metadata?.description || tx.metadata?.note || tx.metadata?.t) && (tx.type !== "DEBIT" || (!noteFor(tx, notes, new Set()) && !names.has(addressOf(tx.counterparty))))
+  const mine = [...new Set([...txs, ...context])]
+    .filter((t) => t.currency === "CHT" && t.amount && addressOf(t.accountId) === me && silent(t))
+    .sort((a, b) => a.timestamp - b.timestamp)
+  const out = new Set<TokenTx>()
+  for (const a of mine) {
+    if (out.has(a)) continue
+    const undo = mine.find((b) => b !== a && !out.has(b) && b.timestamp >= a.timestamp && b.timestamp - a.timestamp <= REVERSAL_WINDOW_S && Math.abs(a.amount + b.amount) < 1e-6 && (a.type === "MINT") !== (b.type === "MINT") && (a.type === "MINT" || b.type === "MINT"))
+    if (undo) out.add(a).add(undo)
+  }
+  return out
+}
+
+export function tokenLines(txs: TokenTx[], address: string | null, names = new Map<string, string>(), notes: TransferNote[] = [], context: TokenTx[] = []): { received: TokenLine[]; spent: TokenLine[] } {
   const received: TokenLine[] = []
   const spent: TokenLine[] = []
   if (!address) return { received, spent }
   const me = address.toLowerCase()
   const used = new Set<TransferNote>()
   const other = (a: string) => names.get(a) ?? "another member"
+  const undone = reversals(txs, me, notes, context, names)
   for (const tx of [...txs].sort((a, b) => a.timestamp - b.timestamp)) {
-    if (tx.currency !== "CHT" || !tx.amount) continue
+    if (tx.currency !== "CHT" || !tx.amount || undone.has(tx)) continue
     const at = tx.timestamp * 1000
     const amount = Math.abs(tx.amount)
     const transfer = tx.type === "DEBIT" || tx.type === "CREDIT"
@@ -415,10 +441,10 @@ export function buildRecap(
   months: MonthFiles[],
   events: EventsFile | null,
   address: string | null,
-  { names = new Map<string, string>(), notes = [] as TransferNote[], now = new Date() } = {},
+  { names = new Map<string, string>(), notes = [] as TransferNote[], now = new Date(), context = [] as TokenTx[] } = {},
 ): Recap {
   const txs = months.flatMap((m) => m.transactions?.transactions ?? [])
-  const { received, spent } = tokenLines(txs, address, names, notes)
+  const { received, spent } = tokenLines(txs, address, names, notes, context)
   return {
     member,
     period,
@@ -496,9 +522,18 @@ export async function loadRecap(who: string | { id: string }, period: Period, no
   for (const [id, address] of accounts) if (id !== member.id) names.set(address, people.get(id)!)
   const hasTransfers = months.some((m) => (m.transactions?.transactions ?? []).some((t) => t.type === "DEBIT"))
   const notes = hasTransfers ? await transferNotes(period).catch(() => []) : []
-  const recap = buildRecap(member, period, months, readTierJson<EventsFile>("public", "events.json"), accounts.get(member.id) ?? null, { names, notes, now })
+  // The month before and after: a correction across two months (sent on the 30th, issued back on the 1st) is still one.
+  const around = [shiftMonth(period.year, period.months[0], -1), shiftMonth(period.year, period.months[period.months.length - 1], 1)]
+  const context = around.flatMap(([y, m]) => readTierJson<{ transactions?: TokenTx[] }>("members", "transactions.json", y, m)?.transactions ?? [])
+  const recap = buildRecap(member, period, months, readTierJson<EventsFile>("public", "events.json"), accounts.get(member.id) ?? null, { names, notes, now, context })
   recap.photos = await Promise.all(recap.photos.map(async (p) => ({ ...p, portrait: await isPortrait(p.src) })))
   return recap
+}
+
+/** ["2026", "12"] one month on from 2026-11 (or back, with -1). */
+function shiftMonth(year: string, month: string, by: number): [string, string] {
+  const d = new Date(Date.UTC(Number(year), Number(month) - 1 + by, 1))
+  return [String(d.getUTCFullYear()), String(d.getUTCMonth() + 1).padStart(2, "0")]
 }
 
 /** Whether a photo of the dataset is taller than wide, from its header (EXIF orientations 5–8 turn it a quarter). */
