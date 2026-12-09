@@ -4,14 +4,10 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { DoorOpen, MapPin, Clock, Ticket, UserRound } from "lucide-react"
 
-import { parsePass, passCost, passState, PASS_DISCLAIMER, type Pass } from "@/lib/guest-pass"
+import { parsePass, passCost, passDay as day, passLabel, passState, passTime as time, passWhen, PASS_DISCLAIMER, type Pass } from "@/lib/guest-pass"
 
 const ADDRESS = "Rue de la Madeleine 51, 1000 Brussels"
 const MAP_URL = "https://www.openstreetmap.org/search?query=Rue%20de%20la%20Madeleine%2051%2C%201000%20Brussels"
-const TZ = "Europe/Brussels"
-
-const day = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: TZ })
-const time = (d: Date) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: TZ })
 
 /**
  * A guest pass, read from the URL fragment only (never sent to the server):
@@ -49,14 +45,14 @@ export function PassView() {
   }
 
   const state = passState(pass, now)
-  const sameDay = day(pass.from) === day(pass.until)
-  const when = `${day(pass.from)}, ${time(pass.from)}–${time(pass.until)}${sameDay ? "" : ` (${day(pass.until)})`}`
+  const when = passWhen(pass.from, pass.until)
+  const opensOn = day(pass.from) === day(now) ? "today" : day(pass.from)
 
   return (
     <div className="mx-auto max-w-lg px-4 pb-12 pt-6">
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="bg-primary px-6 py-5 text-primary-foreground">
-          <p className="text-sm font-semibold uppercase tracking-wide opacity-90">{pass.room ? `Room booking · ${pass.room}` : `Coworking pass · ${pass.length === "day" ? "full day" : "half day"}`}</p>
+          <p className="text-sm font-semibold uppercase tracking-wide opacity-90">{passLabel(pass)}</p>
           <h1 className="mt-1 break-words text-3xl font-extrabold leading-tight">{pass.guest}</h1>
         </div>
 
@@ -91,15 +87,26 @@ export function PassView() {
               </a>
               <p className="mt-3 text-sm text-muted-foreground">Tap it when you are at the door. Works until {time(pass.until)}.</p>
             </>
-          ) : state === "upcoming" ? (
-            <>
-              <p className="text-lg font-semibold text-foreground">Your pass starts {day(pass.from) === day(now) ? "today" : day(pass.from)} at {time(pass.from)}</p>
-              <p className="mt-1 text-sm text-muted-foreground">Come back to this page then: the &ldquo;Open the door&rdquo; button appears when your pass starts.</p>
-            </>
           ) : (
             <>
-              <p className="text-lg font-semibold text-foreground">This pass has expired</p>
-              <p className="mt-1 text-sm text-muted-foreground">It worked until {time(pass.until)} on {day(pass.until)}. Ring the bell, or ask {pass.host} for a new one.</p>
+              {/* Always there, so they know what to expect: it only works during the pass. */}
+              <button
+                type="button"
+                disabled
+                className="inline-flex cursor-not-allowed items-center justify-center gap-3 rounded-xl bg-muted px-8 py-4 text-lg font-bold text-muted-foreground"
+              >
+                <DoorOpen className="h-6 w-6" />
+                Open the door
+              </button>
+              {state === "upcoming" ? (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  Works from <strong className="text-foreground">{opensOn} at {time(pass.from)}</strong>, until {time(pass.until)}. Come back to this page then.
+                </p>
+              ) : (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  This pass expired at {time(pass.until)} on {day(pass.until)}. Ring the bell, or ask {pass.host} for a new one.
+                </p>
+              )}
             </>
           )}
         </div>
