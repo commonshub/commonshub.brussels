@@ -15,8 +15,8 @@ test("before the pass: the door button is there, disabled, saying when it will w
   open(at("2026-12-09T14:30:00Z"))
   render(<PassView />)
   const button = screen.getByRole("button", { name: /open the door/i })
-  expect(button).toBeDisabled()
-  expect(screen.getByText(/today at 15:00/)).toBeInTheDocument()
+  expect((button as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText(/today at 15:00/)).toBeTruthy()
   expect(screen.queryByRole("link", { name: /open the door/i })).toBeNull()
 })
 
@@ -24,13 +24,13 @@ test("during the pass: a live link", () => {
   jest.useFakeTimers().setSystemTime(new Date("2026-12-09T15:00:00Z"))
   open(at("2026-12-09T14:30:00Z"))
   render(<PassView />)
-  expect(screen.getByRole("link", { name: /open the door/i })).toHaveAttribute("href", expect.stringContaining("door.commonshub.brussels/open"))
+  expect(screen.getByRole("link", { name: /open the door/i }).getAttribute("href")).toContain("door.commonshub.brussels/open")
 })
 
 test("after: disabled, expired", () => {
   jest.useFakeTimers().setSystemTime(new Date("2026-12-10T08:00:00Z"))
   open(at("2026-12-09T14:30:00Z"))
   render(<PassView />)
-  expect(screen.getByRole("button", { name: /open the door/i })).toBeDisabled()
-  expect(screen.getByText(/expired at/)).toBeInTheDocument()
+  expect((screen.getByRole("button", { name: /open the door/i }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText(/expired at/)).toBeTruthy()
 })
