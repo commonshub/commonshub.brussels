@@ -16,9 +16,11 @@ import { lookupMember } from "./day-data"
 import { loadDoorVisitors } from "./door-today"
 import { brusselsMs, dayKey } from "./events-board-format"
 import { checkInsOn, checkOutsOn } from "./hub-checkins"
+import { trustedKeys } from "./nostr-trust"
+import { siteIdentity } from "./nostr-server"
 import { RECURRING, staleRecurring } from "./hub-recurring"
 import { loadTasks, personPubkey, TASKLIST_URL } from "./hub-tasklist"
-import { andList, orderTodos, personKey, stillHere, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
+import { andList, isMine, orderTodos, personKey, stillHere, type HubEvent, type HubGap, type HubPerson, type HubShift, type HubToday, type HubUpcoming, type HubVisitor } from "./hub-types"
 import { REWARD_PER_HOUR } from "./shifts-service"
 import { minutesOf, SHIFT_LEAD_MINUTES, shiftFor, START_STEP, uncovered, type TabletBooking, type TabletDay } from "./tablet"
 import { loadTablet, readIntro } from "./tablet-data"
@@ -144,7 +146,7 @@ async function visitorsToday(day: string, now: Date, withIntros: boolean): Promi
     seen(key, v.lastSeenAt ?? v.arrivedAt)
     add({ key, name: v.name, ...(v.discordId ? { discordId: v.discordId } : {}), avatar: v.avatar, arrivedAt: v.arrivedAt, guest: v.guest, ...(v.profileUrl ? { profileUrl: v.profileUrl } : {}) })
   }
-  for (const c of checkIns) seen(c.key, c.at)
+  for (const c of checkIns) seen(c.key, c.lastAt)
   for (const c of checkIns) add({ key: c.key, name: c.name, ...(c.discordId ? { discordId: c.discordId } : {}), avatar: null, arrivedAt: c.at, guest: !c.discordId })
   const list = stillHere([...byKey.values()], lastSeen, outs).sort((a, b) => a.arrivedAt - b.arrivedAt)
   // Names, avatars and introductions from the community's list, else from Discord.
@@ -175,7 +177,7 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
   const now = opts.now ?? new Date()
   const day = dayKey(now.getTime())
   const tier = opts.trusted ? "members" : "public"
-  const [tablet, visitors, tasks] = await Promise.all([
+  const [tablet, visitors, tasks, trusted] = await Promise.all([
     // From midnight: today's finished shifts and events stay (who stewarded this morning).
     loadTablet(0, brusselsMs(day, "00:00"), tier),
     visitorsToday(day, now, opts.trusted),
@@ -183,6 +185,7 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
       (t) => ({ ok: true as const, t }),
       (error) => (console.error("[hub] tasklist unreachable:", error), { ok: false as const, t: [] }),
     ),
+    trustedKeys().catch(() => new Set<string>()),
   ])
   const today = tablet.days.find((d) => d.day === day) ?? { day, bookings: [], shifts: [] }
   const shifts: HubShift[] = today.shifts.map((s) => ({ startMs: s.startMs, endMs: s.endMs, people: s.people.map((p) => ({ name: p.name, avatar: p.avatar ?? null, ...(/^\d{5,25}$/.test(p.id) ? { discordId: p.id } : {}) })) }))
@@ -204,8 +207,12 @@ export async function loadHubToday(opts: { trusted: boolean; me?: HubToday["me"]
     shifts,
     gaps: gapsOf(today, now.getTime()),
     // Not a recurring todo left open from an earlier day (Sunday's trash on Monday): those are being removed.
-    todos: orderTodos(tasks.t.filter((t) => !t.done && !stale.has(t.id)), myKey),
+    todos: orderTodos(tasks.t.filter((t) => !t.done && !stale.has(t.id)), (x) => isMine(x, { myTaskKey: myKey, discordId: opts.me?.discordId })),
     ...(myKey ? { myTaskKey: myKey } : {}),
+    // For the device to fold the list itself (lib/hub-events), from its own copy of the events.
+    trustedKeys: [...trusted],
+    hiddenTaskIds: [...stale],
+    ...(siteIdentity() ? { sitePubkey: siteIdentity()!.pubkey } : {}),
     // Done today (in Brussels), latest first.
     doneToday: tasks.t.filter((t) => t.done && !!t.doneAt && dayKey(t.doneAt) === day).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)),
     ...(tasks.ok ? {} : { todosUnavailable: true }),

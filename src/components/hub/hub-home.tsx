@@ -8,7 +8,11 @@ import type React from "react"
 import { TabletBoard } from "@/components/tablet/tablet-board"
 import { getProxiedImageUrl } from "@/lib/image-proxy"
 import type { TabletData } from "@/lib/tablet-data"
-import { andList, orderTodos, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
+import { hubStore, useHubStore } from "@/components/hub/hub-store"
+import { withLocal } from "@/components/hub/hub-local"
+import { dayKey } from "@/lib/events-board-format"
+import { actionTemplate, commentTemplate, COMMUNITY_RELAYS, presenceTemplate, taskTemplate, TASKLIST_RELAYS, type CheckIn, type Template } from "@/lib/hub-events"
+import { andList, isMine, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
 
 /**
  * "Today at the Commons Hub": who is in the space, what is on, who is on
@@ -347,46 +351,28 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
   )
 }
 
-// ── what an action changes on screen, shown before the server answers ──
-// Each is safe to apply twice (it runs again on every refresh until the server has it).
+// ── what people do here: signed on this device, shown at once, sent in the background ──
 
-type Op = (d: HubToday) => HubToday
 type Toast = { text: string; action?: { label: string; onClick: () => void }; error?: boolean }
 type Say = (text: string, action?: Toast["action"], error?: boolean) => void
-/** An action shown at once, sent in the background: keepOpen leaves the sheet open; onFail runs if it didn't go through. */
-type Optimistic = (op: Op, body: Record<string, unknown>, done: string, o?: { action?: Toast["action"]; keepOpen?: boolean; onFail?: () => void; id?: { current: string } }) => void
-
-const localId = () => `local-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-const isLocal = (id: string) => id.startsWith("local-")
-
-/** A new todo; id.current becomes the real id once the server has it. */
-function addOp(id: { current: string }, task: Omit<HubTask, "id">): Op {
-  return (d) => (d.todos.some((t) => t.id === id.current) || d.doneToday.some((t) => t.id === id.current) ? d : task.done ? { ...d, doneToday: [{ ...task, id: id.current }, ...d.doneToday] } : { ...d, todos: orderTodos([{ ...task, id: id.current }, ...d.todos], d.myTaskKey) })
+type HubActions = {
+  add: (title: string, by: HubPerson | undefined, assignee?: HubPerson) => void
+  claim: (t: HubTask, person: HubPerson, toast?: string) => void
+  done: (t: HubTask, people: HubPerson[], toast: string, action?: Toast["action"]) => void
+  comment: (t: HubTask, text: string, by?: HubPerson) => void
+  remove: (t: HubTask, by?: HubPerson) => void
+  contribution: (title: string, picked: HubTask | undefined, people: HubPerson[], minutes: number | null) => void
+  checkIn: (person: HubPerson, toast: string) => void
+  checkOut: (person: HubPerson, toast: string) => void
 }
 
-function doneOp(taskId: string, names: string[]): Op {
-  return (d) => {
-    const task = d.todos.find((t) => t.id === taskId) ?? d.doneToday.find((t) => t.id === taskId)
-    if (!task) return d
-    const doneBy = [...task.doneBy, ...names.filter((n) => !task.doneBy.includes(n))]
-    const next = { ...task, done: true, doneAt: task.doneAt ?? Date.now(), doneBy }
-    return { ...d, todos: d.todos.filter((t) => t.id !== taskId), doneToday: [next, ...d.doneToday.filter((t) => t.id !== taskId)] }
-  }
-}
-
-function claimOp(taskId: string, name: string, key?: string): Op {
-  return (d) => ({ ...d, todos: orderTodos(d.todos.map((t) => (t.id === taskId ? { ...t, assignee: name, assigneeKey: key } : t)), d.myTaskKey) })
-}
-
-const deleteOp =
-  (taskId: string): Op =>
-  (d) => ({ ...d, todos: d.todos.filter((t) => t.id !== taskId), doneToday: d.doneToday.filter((t) => t.id !== taskId) })
-
-function commentOp(taskId: string, c: { by: string; text: string }): Op {
-  const id = localId()
-  const at = Date.now()
-  const add = (t: HubTask) => (t.id !== taskId || t.comments?.some((x) => x.id === id || (x.by === c.by && x.text === c.text)) ? t : { ...t, comments: [...(t.comments ?? []), { id, at, ...c }] })
-  return (d) => ({ ...d, todos: d.todos.map(add), doneToday: d.doneToday.map(add) })
+/** Saved on this device, not on the network yet: says so, quietly (it catches up by itself). */
+function SyncPill({ count, online }: { count: number; online: boolean }) {
+  return (
+    <div role="status" className="pointer-events-none fixed left-3 top-3 z-[55] rounded-full bg-[#2B1E1C]/80 px-3 py-1 text-xs font-semibold text-white">
+      {online ? `Syncing ${plural(count, "change")}…` : count ? `Offline · ${plural(count, "change")} saved here` : "Offline"}
+    </div>
+  )
 }
 
 function ToastBar({ toast, className, onAction }: { toast: Toast; className: string; onAction: () => void }) {
@@ -406,23 +392,20 @@ function ToastBar({ toast, className, onAction }: { toast: Toast; className: str
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })
 
-function TodoSheet({ task, data, mode, me, close, open, optimistic, markMine }: { task: HubTask; data: HubToday; mode: Mode; me?: HubPerson; close: () => void; open: (s: Sheet) => void; optimistic: Optimistic; markMine: (t: HubTask) => void }) {
+function TodoSheet({ task, data, mode, me, close, open, hub, markMine, mine }: { task: HubTask; data: HubToday; mode: Mode; me?: HubPerson; close: () => void; open: (s: Sheet) => void; hub: HubActions; markMine: (t: HubTask) => void; mine: boolean }) {
   const canAct = mode === "me" ? !!me : data.trusted
   const [text, setText] = useState("")
   const [by, setBy] = useState<HubPerson[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const comments = task.comments ?? []
-  const mine = !!task.assigneeKey && task.assigneeKey === data.myTaskKey
-
   function comment() {
     const body = text.replace(/\r\n?/g, "\n").trim()
     if (!body) return
-    const writer = me ?? (mode === "tablet" ? by[0] : undefined)
     setText("")
-    optimistic(commentOp(task.id, { by: writer?.name ?? "Someone at the hub", text: body }), { type: "comment", taskId: task.id, text: body, ...(mode === "tablet" && by[0] ? { by: by[0] } : {}) }, "Added, thank you!", { keepOpen: true, onFail: () => setText(body) })
+    hub.comment(task, body, me ?? (mode === "tablet" ? by[0] : undefined))
   }
   function remove() {
-    optimistic(deleteOp(task.id), { type: "delete", taskId: task.id }, `Deleted: “${task.title}”`)
+    hub.remove(task, me)
   }
 
   return (
@@ -436,7 +419,7 @@ function TodoSheet({ task, data, mode, me, close, open, optimistic, markMine }: 
       {!task.done && canAct && (
         <div className="grid grid-cols-2 gap-2">
           {!task.assignee && (
-            <Chip selected={false} onClick={() => (me ? optimistic(claimOp(task.id, me.name, data.myTaskKey), { type: "claim", taskId: task.id }, "It's yours, thank you!") : open({ kind: "claim", task }))}>
+            <Chip selected={false} onClick={() => (me ? hub.claim(task, me) : open({ kind: "claim", task }))}>
               I&apos;ll do it
             </Chip>
           )}
@@ -520,7 +503,10 @@ function TodoSheet({ task, data, mode, me, close, open, optimistic, markMine }: 
 // ── the screen ──────────────────────────────────────────────────────────────
 
 export function HubHome({ initial, mode, embedded = false }: { initial: HubToday; mode: Mode; embedded?: boolean }) {
-  const [data, setData] = useState(initial)
+  const [served, setData] = useState(initial)
+  // What the site said, with this device's own events on top: what it signed shows at once, the todo list is folded here.
+  const local = useHubStore()
+  const data = useMemo(() => withLocal(served, local, served.me?.discordId), [served, local])
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const [newTodo, setNewTodo] = useState("")
@@ -531,8 +517,6 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
   const canAct = mode === "me" ? !!me : data.trusted
   const lastTouch = useRef(Date.now())
 
-  /** What's shown before the server has it: applied again on top of every refresh until it does. */
-  const pending = useRef<Op[]>([])
   /** Refreshes answer out of order: an older answer never replaces a newer one. */
   const asked = useRef(0)
   const shown = useRef(0)
@@ -544,7 +528,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       const fresh = (await res.json()) as HubToday
       if (n < shown.current) return
       shown.current = n
-      setData(pending.current.reduce((d, op) => op(d), fresh))
+      setData(fresh)
     } catch {}
   }, [])
 
@@ -588,29 +572,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
     setTimeout(() => setToast((x) => (x === t ? null : x)), action || error ? 8000 : 4000)
   }, [])
 
-  /** Show it now, send it in the background (the server keeps the event and pushes it to the relays). */
-  const optimistic = useCallback<Optimistic>(
-    (op, body, done, o = {}) => {
-      pending.current.push(op)
-      setData((d) => op(d))
-      if (!o.keepOpen) setSheet(null)
-      say(done, o.action)
-      void (async () => {
-        const r = await post("/api/hub/action", body)
-        if (r.ok && o.id && typeof r.taskId === "string") o.id.current = r.taskId
-        if (!r.ok) {
-          pending.current = pending.current.filter((x) => x !== op)
-          o.onFail?.()
-          say(`Not saved: ${r.error ?? "please try again"}`, undefined, true)
-        }
-        await refresh()
-        pending.current = pending.current.filter((x) => x !== op)
-      })()
-    },
-    [refresh, say],
-  )
-
-  /** Run an action, then show the new state. */
+  /** What only the site can do (a thank-you on Discord): send it, then show the new state. */
   const act = useCallback(
     async (body: unknown, done: string) => {
       const r = await post("/api/hub/action", body)
@@ -622,6 +584,80 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
     },
     [refresh, say],
   )
+
+  // The paired tablet's own key: the site vouches for it (again weekly), so its events count.
+  useEffect(() => {
+    if (mode !== "tablet" || !served.trusted || !local.pubkey) return
+    const flag = `hub_device_vouched_${local.pubkey.slice(0, 16)}`
+    try {
+      const at = window.localStorage.getItem(flag)
+      if (at && Date.now() - Date.parse(at) < 7 * 86_400_000) return
+    } catch {}
+    fetch("/api/tablet/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pubkey: local.pubkey }) })
+      .then((r) => {
+        if (r.ok) window.localStorage.setItem(flag, new Date().toISOString())
+      })
+      .catch(() => {})
+  }, [mode, served.trusted, local.pubkey])
+
+  const isMineTask = useCallback((t: HubTask) => isMine(t, { myTaskKey: data.myTaskKey, discordId: me?.discordId, deviceKey: local.pubkey }), [data.myTaskKey, me?.discordId, local.pubkey])
+
+  const hub = useMemo<HubActions>(() => {
+    const store = () => hubStore()
+    const finish = (toast: string, action?: Toast["action"], keepOpen = false) => {
+      if (!keepOpen) setSheet(null)
+      say(toast, action)
+    }
+    const task = (template: (at: number) => Template) => store().queue(template(store().nextAt()), TASKLIST_RELAYS)
+    const presence = (kind: "in" | "out", person: HubPerson) => {
+      const site = data.sitePubkey
+      if (!site) throw new Error("The site's key is missing")
+      const at = Date.now()
+      const key = personKey(person)
+      const payload = kind === "in" ? { key, name: person.name.trim().slice(0, 60), at, ...(person.discordId ? { discordId: person.discordId } : {}) } : { key, at }
+      const nonce = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("")
+      store().queue(presenceTemplate(kind, dayKey(at), store().encryptTo(site, payload), store().nextAt(), nonce), COMMUNITY_RELAYS, kind === "in" ? { checkin: payload as CheckIn } : { checkout: { key, at } })
+    }
+    const anyone = (p?: HubPerson): HubPerson => p ?? { name: "Someone at the hub" }
+    return {
+      add: (title, by, assignee) => {
+        const e = task((at) => taskTemplate(title, anyone(by), at))
+        if (assignee) task((at) => actionTemplate(e.id, "claim", assignee, at))
+        finish("Added to the list. Thank you!")
+      },
+      claim: (t, person, toast) => {
+        task((at) => actionTemplate(t.id, "claim", person, at))
+        finish(toast ?? "It's yours, thank you!")
+      },
+      done: (t, people, toast, action) => {
+        // One "done" each, so each name shows; not again for someone already in.
+        for (const p of people.filter((p) => !t.doneBy.includes(p.name))) task((at) => actionTemplate(t.id, "done", p, at))
+        finish(toast, action)
+      },
+      comment: (t, text, by) => {
+        task((at) => commentTemplate(t.id, text, anyone(by), at))
+        say("Added, thank you!")
+      },
+      remove: (t, by) => {
+        task((at) => actionTemplate(t.id, "delete", anyone(by), at))
+        finish(`Deleted: “${t.title}”`)
+      },
+      contribution: (title, picked, people, minutes) => {
+        const time = minutes ? (minutes >= 60 ? ` (${+(minutes / 60).toFixed(1)} h)` : ` (${Math.round(minutes)} min)`) : ""
+        const id = picked ? picked.id : task((at) => taskTemplate(`${title.trim()}${time}`, people[0], at)).id
+        for (const p of people) task((at) => actionTemplate(id, "done", p, at))
+        finish("Recorded. Thank you for contributing!")
+      },
+      checkIn: (person, toast) => {
+        presence("in", person)
+        finish(toast)
+      },
+      checkOut: (person, toast) => {
+        presence("out", person)
+        finish(toast)
+      },
+    }
+  }, [data.sitePubkey, say])
 
   // ── welcome home ──
   const welcome = useWelcome(data, mode, now)
@@ -644,9 +680,9 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
   const markMine = useCallback(
     (t: HubTask) => {
       if (!me) return
-      optimistic(doneOp(t.id, [me.name]), { type: "done", taskId: t.id }, `Done, thank you! “${t.title}”`, { action: { label: "With someone?", onClick: () => (setToast(null), setSheet({ kind: "done", task: t, with: true })) } })
+      hub.done(t, [toPerson(me)], `Done, thank you! “${t.title}”`, { label: "With someone?", onClick: () => (setToast(null), setSheet({ kind: "done", task: t, with: true })) })
     },
-    [me, optimistic],
+    [me, hub],
   )
 
   /** On /today, a member also checks in someone who came in with them (the door didn't see them), as on the tablet. */
@@ -661,7 +697,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
 
   /** Checking in: an empty place among the people in the space. */
   const checkInTile = canAct && (mode === "tablet" || !myVisit) && (
-    <button type="button" onClick={() => (me ? act({ type: "checkin" }, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))} className="press flex w-[76px] flex-col items-center gap-1 text-center">
+    <button type="button" onClick={() => (meAsPerson ? hub.checkIn(meAsPerson, "Welcome! You're checked in for today.") : setSheet({ kind: "checkin" }))} className="press flex w-[76px] flex-col items-center gap-1 text-center">
       <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-[#B9A79C] text-3xl font-light leading-none text-[#60514F]">
         +
       </span>
@@ -839,10 +875,10 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
             )}
             {data.todos.map((t) => (
               // Just added, the server hasn't answered yet (a moment): shown, not actionable.
-              <li key={t.id} className={`flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2 ${isLocal(t.id) ? "pointer-events-none opacity-60" : ""}`}>
+              <li key={t.id} className="flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2">
                 <button
                   type="button"
-                  disabled={!canAct || isLocal(t.id)}
+                  disabled={!canAct}
                   onClick={() => (meAsPerson ? markMine(t) : setSheet({ kind: "done", task: t }))}
                   aria-label={`Mark “${t.title}” as done`}
                   className="h-9 w-9 shrink-0 rounded-lg border-[2.5px] border-[#8A857D] disabled:opacity-40"
@@ -852,10 +888,10 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
                   {!!t.comments?.length && <span className="block text-sm font-semibold text-[#B83300]">More info · {plural(t.comments.length, "comment")}</span>}
                 </button>
                 {t.assignee ? (
-                  <span className="shrink-0 text-sm text-[#60514F]">{t.assigneeKey && t.assigneeKey === data.myTaskKey ? "You're on it" : `${t.assignee} is on it`}</span>
+                  <span className="shrink-0 text-sm text-[#60514F]">{isMineTask(t) ? "You're on it" : `${t.assignee} is on it`}</span>
                 ) : (
                   canAct && (
-                    <button type="button" onClick={() => (meAsPerson ? optimistic(claimOp(t.id, meAsPerson.name, data.myTaskKey), { type: "claim", taskId: t.id }, "It's yours, thank you!") : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
+                    <button type="button" onClick={() => (meAsPerson ? hub.claim(t, meAsPerson) : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
                       I&apos;ll do it
                     </button>
                   )
@@ -869,7 +905,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
               {data.doneToday.map((t) => (
                 <span key={t.id}>
                   {" · "}
-                  <button type="button" disabled={isLocal(t.id)} onClick={() => setSheet({ kind: "todo", id: t.id })} className="text-left hover:underline">
+                  <button type="button" onClick={() => setSheet({ kind: "todo", id: t.id })} className="text-left hover:underline">
                     {t.title}
                     {t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}
                   </button>
@@ -896,12 +932,12 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       close={() => setSheet(null)}
       open={setSheet}
       act={act}
-      optimistic={optimistic}
+      hub={hub}
+      isMineTask={isMineTask}
       markMine={markMine}
       say={say}
       refresh={refresh}
       onAdded={() => setNewTodo("")}
-      onAddFailed={(title) => setNewTodo((t) => t || title)}
     />
   )
   const pressStyle = <style>{`.press{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform 80ms ease,filter 80ms ease}.press:active:not(:disabled){transform:scale(.96);filter:brightness(.9)}`}</style>
@@ -916,6 +952,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
         <input ref={primer} aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0" />
         {pressStyle}
         {toast && <ToastBar toast={toast} className="bottom-6" onAction={() => toast.action?.onClick()} />}
+        {(local.outbox.some((i) => i.attempts > 0) || !local.online) && <SyncPill count={local.outbox.length} online={local.online} />}
         {sheets}
       </div>
       </Embedded.Provider>
@@ -1040,6 +1077,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       {pressStyle}
 
       {toast && <ToastBar toast={toast} className="bottom-36 sm:bottom-40" onAction={() => toast.action?.onClick()} />}
+      {(local.outbox.some((i) => i.attempts > 0) || !local.online) && <SyncPill count={local.outbox.length} online={local.online} />}
 
       {welcome.arrivals.length > 0 && !sheet && (
         <Welcome
@@ -1050,7 +1088,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
           closesAt={welcome.closesAt}
           onClose={welcome.dismiss}
           onProfile={(v) => setSheet({ kind: "profile", visitor: v })}
-          onClaim={(task, person) => act({ type: "claim", taskId: task.id, person }, "It's yours, thank you!")}
+          onClaim={(task, person) => hub.claim(task, person)}
         />
       )}
 
@@ -1324,16 +1362,16 @@ function Sheets({
   close,
   open,
   act,
-  optimistic,
+  hub,
+  isMineTask,
   markMine,
   say,
   refresh,
   onAdded,
-  onAddFailed,
 }: {
   onAdded: () => void
-  onAddFailed: (title: string) => void
-  optimistic: Optimistic
+  hub: HubActions
+  isMineTask: (t: HubTask) => boolean
   markMine: (t: HubTask) => void
   sheet: Sheet
   data: HubToday
@@ -1374,7 +1412,7 @@ function Sheets({
     case "todo": {
       const task = data.todos.find((t) => t.id === sheet.id) ?? data.doneToday.find((t) => t.id === sheet.id)
       if (!task) return null
-      return <TodoSheet task={task} data={data} mode={mode} me={me} close={close} open={open} optimistic={optimistic} markMine={markMine} />
+      return <TodoSheet task={task} data={data} mode={mode} me={me} close={close} open={open} hub={hub} markMine={markMine} mine={isMineTask(task)} />
     }
     case "profile":
       return (
@@ -1388,13 +1426,15 @@ function Sheets({
           // Still in the space (not a profile kept open after they left), and theirs to do: anyone on the hub's tablet, only yourself on /today.
           onCheckOut={
             data.visitors.some((x) => x.key === sheet.visitor.key) && (mode === "tablet" ? data.trusted : !!me && samePerson(toPerson(sheet.visitor), me))
-              ? () => run({ type: "checkout", person: toPerson(sheet.visitor) }, `See you soon, ${sheet.visitor.name.split(" ")[0]}!`)
+              ? () => hub.checkOut(toPerson(sheet.visitor), `See you soon, ${sheet.visitor.name.split(" ")[0]}!`)
               : undefined
           }
         />
       )
 
     case "done": {
+      // As it is now (marked done by you a moment ago, from the toast).
+      const live = data.todos.find((t) => t.id === sheet.task.id) ?? data.doneToday.find((t) => t.id === sheet.task.id) ?? sheet.task
       // On /today you did it (marked already, or marked now): who did it with you. On the tablet: who did it.
       const withMe = mode === "me" && !!me
       const others = withMe ? people.filter((p) => !samePerson(p, me!)) : people
@@ -1409,8 +1449,8 @@ function Sheets({
             disabled={withMe ? !!sheet.with && others.length === 0 : others.length === 0}
             onClick={() =>
               withMe
-                ? optimistic(doneOp(sheet.task.id, [me!.name, ...names]), { type: "done", taskId: sheet.task.id, with: others }, names.length ? `Thank you, you and ${andList(names)}!` : `Done, thank you! “${sheet.task.title}”`)
-                : optimistic(doneOp(sheet.task.id, names), { type: "done", taskId: sheet.task.id, people: others }, `Thank you, ${andList(names)}!`)
+                ? hub.done(live, [me!, ...others], names.length ? `Thank you, you and ${andList(names)}!` : `Done, thank you! “${sheet.task.title}”`)
+                : hub.done(live, others, `Thank you, ${andList(names)}!`)
             }
           >
             {label}
@@ -1425,7 +1465,7 @@ function Sheets({
           <h3 className="text-lg font-semibold">Who are you?</h3>
           <PeoplePicker visitors={v} value={people} onChange={setPeople} label="People in the space today." />
           {err}
-          <Big disabled={people.length === 0} onClick={() => optimistic(claimOp(sheet.task.id, people[0].name), { type: "claim", taskId: sheet.task.id, person: people[0] }, `It's yours, ${people[0]?.name}. Thank you!`)}>
+          <Big disabled={people.length === 0} onClick={() => hub.claim(sheet.task, people[0], `It's yours, ${people[0]?.name}. Thank you!`)}>
             {people.length ? `${people[0].name} takes it` : "Pick your name"}
           </Big>
         </Modal>
@@ -1467,12 +1507,8 @@ function Sheets({
           {err}
           <Big
             onClick={() => {
-              const id = { current: localId() }
-              const assignee = people[0]
-              const mineToo = mode === "me" && !!assignee && !!me && samePerson(assignee, me)
-              const task = { title: sheet.title, createdAt: Date.now(), createdBy: me?.name ?? by[0]?.name ?? "Someone at the hub", creatorKey: mode === "me" ? data.myTaskKey : undefined, comments: [], done: false, doneBy: [], ...(assignee ? { assignee: assignee.name, assigneeKey: mineToo ? data.myTaskKey : undefined } : {}) }
               onAdded()
-              optimistic(addOp(id, task), { type: "add", title: sheet.title, ...(by[0] ? { by: by[0] } : {}), ...(assignee ? { assignee } : {}) }, "Added to the list. Thank you!", { id, onFail: () => onAddFailed(sheet.title) })
+              hub.add(sheet.title, me ?? by[0], people[0])
             }}
           >
             {people[0] ? `Add it, ${people[0].name} will do it` : "Add to the list"}
@@ -1541,13 +1577,7 @@ function Sheets({
             <Big
               disabled={title.trim().length < 3 || (mode === "tablet" && people.length === 0)}
               onClick={() => {
-                const body = { type: "contribution", title, ...(picked ? { taskId: picked.id } : {}), people, ...(minutes ? { minutes } : {}) }
-                const names = me ? [me.name] : people.map((p) => p.name)
-                const time = minutes ? (minutes >= 60 ? ` (${+(minutes / 60).toFixed(1)} h)` : ` (${Math.round(minutes)} min)`) : ""
-                const id = { current: localId() }
-                const now = Date.now()
-                const op = picked ? doneOp(picked.id, names) : addOp(id, { title: `${title.trim()}${time}`, createdAt: now, createdBy: names[0], comments: [], done: true, doneAt: now, doneBy: names })
-                optimistic(op, body, "Recorded. Thank you for contributing!", { id })
+                hub.contribution(title, picked, me ? [me] : people, minutes)
               }}
             >
               {mode === "tablet" && people.length === 0 ? "Pick who did it" : "Record it"}
@@ -1574,7 +1604,7 @@ function Sheets({
             <p className="text-[#60514F]">Someone who came in with you, or whom the door didn&apos;t see.</p>
             <PeoplePicker visitors={[]} value={people} onChange={setPeople} />
             {err}
-            <Big tone="orange" disabled={busy || people.length === 0} onClick={() => run({ type: "checkin", person: people[0], someoneElse: true }, `${people[0]?.name} is checked in. Welcome!`)}>
+            <Big tone="orange" disabled={people.length === 0} onClick={() => hub.checkIn(people[0], `${people[0]?.name} is checked in. Welcome!`)}>
               {people.length ? `Check in ${people[0].name}` : "Find their name"}
             </Big>
             <p className="text-center text-sm text-[#60514F]">They&apos;ll appear under “In the space” until midnight.</p>
@@ -1585,7 +1615,7 @@ function Sheets({
           <p className="text-[#60514F]">For when you came in with someone else and the door didn&apos;t see you.</p>
           <PeoplePicker visitors={[]} value={people} onChange={setPeople} />
           {err}
-          <Big tone="orange" disabled={busy || people.length === 0} onClick={() => run({ type: "checkin", person: people[0] }, `Welcome, ${people[0]?.name}!`)}>
+          <Big tone="orange" disabled={people.length === 0} onClick={() => hub.checkIn(people[0], `Welcome, ${people[0]?.name}!`)}>
             {people.length ? `I'm ${people[0].name}` : "Find your name"}
           </Big>
           <p className="text-center text-sm text-[#60514F]">You&apos;ll appear under “In the space” until midnight.</p>

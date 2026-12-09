@@ -1,28 +1,53 @@
 /**
  * @jest-environment jsdom
+ *
+ * The hub app signs on the device and shows it at once: the relays (faked here) answer later, or never.
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 
-import { HubHome } from "@/components/hub/hub-home"
-import type { HubToday } from "@/lib/hub-types"
+const DEVICE = "d".repeat(64)
+const SITE = "5".repeat(64)
+let n = 0
 
+jest.mock("@/components/nostr-provider", () => ({ loadKeys: () => new Uint8Array(32) }))
+jest.mock("nostr-tools/pure", () => ({
+  getPublicKey: () => "d".repeat(64),
+  finalizeEvent: (t: object) => ({ ...t, pubkey: "d".repeat(64), id: (++n).toString(16).padStart(64, "0"), sig: "s" }),
+}))
+jest.mock("nostr-tools/nip44", () => ({ getConversationKey: (_sk: Uint8Array, pub: string) => pub, encrypt: (text: string, key: string) => `enc(${key.slice(0, 4)}):${text}` }))
+jest.mock("nostr-tools/pool", () => ({ SimplePool: class {} }))
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }), usePathname: () => "/today", useSearchParams: () => new URLSearchParams() }))
 
-const now = Date.UTC(2026, 11, 8, 10)
+import { HubHome } from "@/components/hub/hub-home"
+import { HubStore, _setHubStore } from "@/components/hub/hub-store"
+import { TASKLIST_ID, type SignedEvent } from "@/lib/hub-events"
+import type { HubToday } from "@/lib/hub-types"
+
+/** Relays that take their time (or never answer): the screen mustn't wait for them. */
+const published: Array<{ relays: string[]; event: SignedEvent; answer: (ok: boolean) => void }> = []
+const pool = {
+  publish: (relays: string[], event: SignedEvent) => [new Promise((ok, no) => published.push({ relays, event, answer: (yes) => (yes ? ok("ok") : no(new Error("refused"))) }))],
+  subscribeMany: (_r: string[], _f: unknown, h: { oneose?: () => void }) => (h.oneose?.(), { close: () => {} }),
+}
+
+const now = Date.UTC(2026, 11, 9, 10)
+const TASK = "a".repeat(64)
+const taskEvent: SignedEvent = { id: TASK, pubkey: "e".repeat(64), created_at: Math.floor(Date.now() / 1000) - 3600, kind: 2100, content: "Water the plants", tags: [["t", TASKLIST_ID], ["name", "Bob"]], sig: "" }
 const today = (over: Partial<HubToday> = {}): HubToday => ({
-  day: "2026-12-08",
+  day: "2026-12-09",
   now,
-  startShift: { day: "2026-12-08", start: 9, hours: 4 },
-  trusted: false,
-  me: { discordId: "1", name: "Leen", avatar: null },
-  visitors: [{ key: "k2", name: "Bob", discordId: "2", avatar: null, arrivedAt: now - 60_000 } as HubToday["visitors"][number]],
+  startShift: { day: "2026-12-09", start: 9, hours: 4 },
+  trusted: true,
+  me: { discordId: "111111", name: "Leen", avatar: null },
+  visitors: [{ key: "discord:2", name: "Bob", discordId: "2", avatar: null, arrivedAt: now - 60_000 } as HubToday["visitors"][number]],
   peopleCount: 1,
   events: [],
   shifts: [],
   gaps: [],
-  todos: [{ id: "a".repeat(64), title: "Water the plants", createdAt: now - 3600_000, comments: [], done: false, doneBy: [] }],
-  myTaskKey: "mykey",
+  todos: [{ id: TASK, title: "Water the plants", createdAt: now - 3600_000, comments: [], done: false, doneBy: [] }],
   doneToday: [],
+  trustedKeys: [],
+  sitePubkey: SITE,
   tasklistUrl: "https://tasklist.sh/#x",
   introductionsUrl: "",
   rewardPerHour: 0,
@@ -30,49 +55,74 @@ const today = (over: Partial<HubToday> = {}): HubToday => ({
   ...over,
 })
 
-/** The server takes its time: the screen mustn't wait for it. */
-const posts: Array<{ body: Record<string, unknown>; answer: (v: unknown) => void }> = []
+let fetches: Array<{ url: string; body?: string }> = []
 beforeEach(() => {
-  posts.length = 0
+  published.length = 0
+  fetches = []
+  window.localStorage.clear()
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
-    if (url === "/api/hub/action") return new Promise((answer) => posts.push({ body: JSON.parse(String(init?.body)), answer: (v) => answer({ ok: !(v as { error?: string }).error, json: async () => v } as Response) }))
+    fetches.push({ url, body: init?.body as string | undefined })
+    if (url === "/api/tablet/key") return Promise.resolve({ ok: true, json: async () => ({ ok: true }) } as Response)
     return new Promise(() => {})
   }) as unknown as typeof fetch
+  const store = new HubStore({ sk: new Uint8Array(32), pool: pool as never })
+  store.receive([taskEvent])
+  store.start()
+  _setHubStore(store)
 })
+afterEach(() => _setHubStore(null))
 
-test("a new todo shows the moment you tap Add to the list", () => {
+const kinds = () => published.map((p) => p.event.kind)
+
+test("a new todo shows the moment you tap Add to the list, signed here, sent to the list's relays", () => {
   render(<HubHome initial={today()} mode="me" embedded />)
   fireEvent.change(screen.getByLabelText("Add a todo"), { target: { value: "Buy coffee" } })
   fireEvent.click(screen.getByRole("button", { name: "Add" }))
   fireEvent.click(screen.getByRole("button", { name: "Add to the list" }))
   expect(screen.getByText("Buy coffee")).toBeTruthy()
-  expect(posts).toHaveLength(1)
-  expect(posts[0].body).toMatchObject({ type: "add", title: "Buy coffee" })
+  expect(published).toHaveLength(1)
+  expect(published[0].event).toMatchObject({ kind: 2100, pubkey: DEVICE, content: "Buy coffee" })
+  expect(published[0].event.tags).toEqual(expect.arrayContaining([["t", TASKLIST_ID], ["name", "Leen"], ["discord", "111111"]]))
 })
 
-test("done at once on /today, then: with someone?", async () => {
+test("done at once on /today, then: with someone? (one done each, each name)", async () => {
   render(<HubHome initial={today()} mode="me" embedded />)
   fireEvent.click(screen.getByRole("button", { name: "Mark “Water the plants” as done" }))
-  // Gone from the list straight away, in the done today line.
   expect(screen.queryByRole("button", { name: "Mark “Water the plants” as done" })).toBeNull()
   expect(screen.getByText(/1 thing done today/)).toBeTruthy()
-  expect(posts[0].body).toMatchObject({ type: "done", taskId: "a".repeat(64) })
+  expect(published[0].event.tags).toEqual(expect.arrayContaining([["e", TASK], ["action", "done"], ["name", "Leen"]]))
 
-  fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "With someone?" }))
-  expect(screen.getByText("Who did it with you?")).toBeTruthy()
-  const sheet = screen.getByRole("dialog")
-  fireEvent.click(within(sheet).getByRole("button", { name: /Bob/ }))
+  fireEvent.click(within(screen.getAllByRole("status").find((s) => s.textContent?.includes("Done"))!).getByRole("button", { name: "With someone?" }))
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Bob/ }))
   fireEvent.click(screen.getByRole("button", { name: "Done with Bob" }))
-  expect(posts[1].body).toMatchObject({ type: "done", taskId: "a".repeat(64), with: [expect.objectContaining({ name: "Bob" })] })
+  // Bob's done, not Leen's again.
+  expect(published).toHaveLength(2)
+  expect(published[1].event.tags).toEqual(expect.arrayContaining([["action", "done"], ["name", "Bob"]]))
   expect(screen.getByText(/by Leen and Bob/)).toBeTruthy()
-  await act(async () => posts.forEach((p) => p.answer({ ok: true })))
+  await act(async () => published.forEach((p) => p.answer(true)))
 })
 
-test("if the server says no, it says so and the todo comes back", async () => {
+test("checking in: encrypted to the site, on the community relays, and you're in the space at once", () => {
+  render(<HubHome initial={today()} mode="me" embedded />)
+  fireEvent.click(screen.getByText("Check in"))
+  expect(kinds()).toEqual([30078])
+  const e = published[0].event
+  expect(e.content.startsWith(`enc(${SITE.slice(0, 4)}):`)).toBe(true)
+  expect(e.content).toContain('"name":"Leen"')
+  expect(e.tags).toContainEqual(["t", "hub-checkin:2026-12-09"])
+  expect(published[0].relays.some((r) => r.includes("commonshub"))).toBe(true)
+  expect(screen.getByText("Check someone in")).toBeTruthy()
+  expect(screen.queryByText("Check in")).toBeNull()
+})
+
+test("offline (no relay takes it): kept on the device, tried again, and says so", async () => {
   render(<HubHome initial={today()} mode="me" embedded />)
   fireEvent.click(screen.getByRole("button", { name: "Mark “Water the plants” as done" }))
-  await act(async () => posts[0].answer({ error: "Nope" }))
-  expect(screen.getByText(/Not saved: Nope/)).toBeTruthy()
+  await act(async () => published[0].answer(false))
+  expect(screen.getByText(/Syncing 1 change/)).toBeTruthy()
+  expect(JSON.parse(window.localStorage.getItem("hub_outbox_v1")!)).toHaveLength(1)
+  // Still done on the screen.
+  expect(screen.queryByRole("button", { name: "Mark “Water the plants” as done" })).toBeNull()
 })
 
 test("on /today: Check in until you're in, then Check someone in (never both)", () => {
@@ -80,8 +130,16 @@ test("on /today: Check in until you're in, then Check someone in (never both)", 
   expect(screen.getByText("Check in")).toBeTruthy()
   expect(screen.queryByText("Check someone in")).toBeNull()
   unmount()
-  const leen = { key: "k1", name: "Leen", discordId: "1", avatar: null, arrivedAt: now - 30_000 } as HubToday["visitors"][number]
+  const leen = { key: "discord:111111", name: "Leen", discordId: "111111", avatar: null, arrivedAt: now - 30_000 } as HubToday["visitors"][number]
   render(<HubHome initial={today({ visitors: [...today().visitors, leen], peopleCount: 2 })} mode="me" embedded />)
   expect(screen.queryByText("Check in")).toBeNull()
   expect(screen.getByText("Check someone in")).toBeTruthy()
+})
+
+test("the paired tablet asks the site to vouch for its own key (only the public key leaves it)", async () => {
+  await act(async () => {
+    render(<HubHome initial={today({ me: undefined })} mode="tablet" />)
+  })
+  const call = fetches.find((f) => f.url === "/api/tablet/key")
+  expect(JSON.parse(call!.body!)).toEqual({ pubkey: DEVICE })
 })

@@ -75,7 +75,8 @@ type NostrContextValue = {
 
 const NostrContext = createContext<NostrContextValue | null>(null);
 
-function loadKeys(): Uint8Array {
+/** This device's own key: made once, kept in this browser (local storage), never sent anywhere. */
+export function loadKeys(): Uint8Array {
   if (typeof window === "undefined") return new Uint8Array();
   const stored = window.localStorage.getItem(STORAGE_NSEC);
   if (stored) {

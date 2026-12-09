@@ -6,6 +6,7 @@ import { createHash } from "crypto"
 import type { Event } from "nostr-tools/pure"
 
 // nostr-tools' curves are ESM-only, which jest here does not load: a stand-in key is enough for these rules.
+jest.mock("@/lib/nostr-trust", () => ({ trustedKeys: async () => new Set<string>() }))
 jest.mock("nostr-tools/pure", () => ({ getPublicKey: (sk: Uint8Array) => require("crypto").createHash("sha256").update(sk).digest("hex"), finalizeEvent: () => ({}) }))
 jest.mock("nostr-tools/pool", () => ({ SimplePool: class {} }))
 
