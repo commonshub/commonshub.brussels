@@ -60,16 +60,44 @@ export function parsePass(fragment: string): Pass | null {
     const v = q.get(key)
     if (v !== null) door.set(key, v)
   }
-  const grace = DOOR_GRACE_MINUTES * 60000
   return {
     guest: name,
     host,
     length: q.get("pass") === "day" ? "day" : "half-day",
     ...(q.get("pass") === "room" ? { room: (q.get("room") || "A room").slice(0, 80) } : {}),
-    from: new Date(start * 1000 - grace),
-    until: new Date((start + duration * 60) * 1000 + grace),
+    ...passWindow(start, duration),
     doorUrl: `${DOOR_OPEN_URL}?${door.toString()}`,
   }
+}
+
+/** When the door opens for a booking (unix seconds, minutes): a little before it starts, until a little after. */
+export function passWindow(startTime: number, duration: number): { from: Date; until: Date } {
+  const grace = DOOR_GRACE_MINUTES * 60000
+  return { from: new Date(startTime * 1000 - grace), until: new Date((startTime + duration * 60) * 1000 + grace) }
+}
+
+/** A pass link's preview from the bot (GET /p/<code>/summary): what and when, never who. */
+export interface PassSummary {
+  kind: "coworking" | "room"
+  length?: PassLength
+  room?: string
+  startTime: number
+  duration: number
+}
+
+const TZ = "Europe/Brussels"
+export const passDay = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: TZ })
+export const passTime = (d: Date) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: TZ })
+
+/** "Coworking pass · half day" / "Room booking · Ostrom". */
+export function passLabel(p: { room?: string; length?: PassLength }): string {
+  return p.room ? `Room booking · ${p.room}` : `Coworking pass · ${p.length === "day" ? "full day" : "half day"}`
+}
+
+/** "Wednesday 9 December, 15:00–20:00" (and the last day when it ends on another). */
+export function passWhen(from: Date, until: Date): string {
+  const sameDay = passDay(from) === passDay(until)
+  return `${passDay(from)}, ${passTime(from)}–${passTime(until)}${sameDay ? "" : ` (${passDay(until)})`}`
 }
 
 export type PassState = "upcoming" | "active" | "expired"
