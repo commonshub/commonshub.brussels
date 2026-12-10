@@ -50,8 +50,8 @@ describe("guest pass page", () => {
   })
 
   it("shows the cost in euros (+ VAT, as on /coworking) and in tokens, and the plain-language fine print", () => {
-    expect(passCost("day")).toBe("Full day: €25 (+ VAT) or 2 tokens")
-    expect(passCost("half-day")).toBe("Half day: €15 (+ VAT) or 1 token")
+    expect(passCost("day")).toBe("Full day: €25 (VAT incl.) or 2 tokens")
+    expect(passCost("half-day")).toBe("Half day: €15 (VAT incl.) or 1 token")
     expect(PASS_DISCLAIMER).toContain("Too Good To Go")
     expect(PASS_DISCLAIMER).toContain("not payment for a service")
   })

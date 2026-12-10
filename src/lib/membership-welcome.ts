@@ -57,7 +57,7 @@ export const WELCOME_PERKS = {
 }
 
 /** Coworking on other days: an extra service, not part of the membership. */
-const COWORKING_NOTE = `Coworking on other days is an extra service for members, charged separately: €25 a day or €100 a month (+ VAT), or in tokens, 2 a day or 1 for half a day (type /buy on Discord). ${TOKEN_TERMS.coworking} ${TOKEN_TERMS.rooms}`
+const COWORKING_NOTE = `Coworking on other days is an extra service for members, charged separately: €15 a half day or €25 a day (VAT included), or €100 a month (+ VAT), or in tokens, 2 a day or 1 for half a day (type /buy on Discord). ${TOKEN_TERMS.coworking} ${TOKEN_TERMS.rooms}`
 
 /** A channel on our Discord server: opens the Discord app there (on a phone), or Discord in the browser. */
 const GUILD = "1280532848604086365"
