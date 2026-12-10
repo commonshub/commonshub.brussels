@@ -30,13 +30,15 @@ const pool = {
   subscribeMany: (_r: string[], _f: unknown, h: { oneose?: () => void }) => (h.oneose?.(), { close: () => {} }),
 }
 
-const now = Date.UTC(2026, 11, 9, 10)
+// Today, as the client sees it (its local events are dated by the real clock).
+const now = Date.now()
+const DAY = new Date(now).toLocaleDateString("en-CA", { timeZone: "Europe/Brussels" })
 const TASK = "a".repeat(64)
 const taskEvent: SignedEvent = { id: TASK, pubkey: "e".repeat(64), created_at: Math.floor(Date.now() / 1000) - 3600, kind: 2100, content: "Water the plants", tags: [["t", TASKLIST_ID], ["name", "Bob"]], sig: "" }
 const today = (over: Partial<HubToday> = {}): HubToday => ({
-  day: "2026-12-09",
+  day: DAY,
   now,
-  startShift: { day: "2026-12-09", start: 9, hours: 4 },
+  startShift: { day: DAY, start: 9, hours: 4 },
   trusted: true,
   me: { discordId: "111111", name: "Leen", avatar: null },
   visitors: [{ key: "discord:2", name: "Bob", discordId: "2", avatar: null, arrivedAt: now - 60_000 } as HubToday["visitors"][number]],
@@ -109,7 +111,7 @@ test("checking in: encrypted to the site, on the community relays, and you're in
   const e = published[0].event
   expect(e.content.startsWith(`enc(${SITE.slice(0, 4)}):`)).toBe(true)
   expect(e.content).toContain('"name":"Leen"')
-  expect(e.tags).toContainEqual(["t", "hub-checkin:2026-12-09"])
+  expect(e.tags).toContainEqual(["t", `hub-checkin:${DAY}`])
   expect(published[0].relays.some((r) => r.includes("commonshub"))).toBe(true)
   expect(screen.getByText("Check someone in")).toBeTruthy()
   expect(screen.queryByText("Check in")).toBeNull()

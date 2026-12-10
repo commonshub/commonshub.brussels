@@ -158,6 +158,34 @@ async function post(url: string, body: unknown): Promise<{ ok: boolean; error?: 
  * Pick one or more people: today's people in the space first, then anyone
  * from the community (name search), or, when `guests`, a typed name.
  */
+const TILE = 76
+const TILE_GAP = 16
+
+/**
+ * Who is in: as many per row as the width holds (four on a phone), at most two rows; more than
+ * that scroll sideways, in two rows read left to right.
+ */
+function PeopleGrid({ tiles, children }: { tiles: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLUListElement>(null)
+  const [fit, setFit] = useState(4)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    // Not laid out yet (a hidden tab): keep the last count.
+    const measure = () => el.clientWidth > 0 && setFit(Math.max(1, Math.floor((el.clientWidth - 8 + TILE_GAP) / (TILE + TILE_GAP))))
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const columns = tiles <= 2 * fit ? Math.min(tiles, fit) : Math.ceil(tiles / 2)
+  return (
+    <ul ref={ref} aria-label="In the space today" style={{ gridTemplateColumns: `repeat(${columns}, ${TILE}px)`, columnGap: TILE_GAP }} className="-mx-1 grid gap-y-3 overflow-x-auto overscroll-x-contain px-1 pb-2">
+      {children}
+    </ul>
+  )
+}
+
 function PeoplePicker({ visitors, value, onChange, multi, guests = true, label }: { visitors: HubVisitor[]; value: HubPerson[]; onChange: (p: HubPerson[]) => void; multi?: boolean; guests?: boolean; label?: string }) {
   const [q, setQ] = useState("")
   const [found, setFound] = useState<Array<{ id: string; displayName: string; avatar: string | null }>>([])
@@ -708,12 +736,10 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
   // Latest arrival first, at most two rows that scroll sideways (the check-in tiles first, always in reach).
   const visitorsByArrival = [...data.visitors].sort((a, b) => b.arrivedAt - a.arrivedAt)
   const tiles = [checkInTile, checkOtherTile].filter(Boolean).length + visitorsByArrival.length
-  // Up to four fit on one row on a phone; more fill two rows, read left to right.
-  const columns = tiles <= 4 ? tiles : Math.ceil(tiles / 2)
   const peopleList = (
     <>
       {tiles > 0 && (
-        <ul aria-label="In the space today" style={{ gridTemplateColumns: `repeat(${columns}, 76px)` }} className="-mx-1 grid gap-x-4 gap-y-3 overflow-x-auto overscroll-x-contain px-1 pb-2">
+        <PeopleGrid tiles={tiles}>
           {checkInTile && <li>{checkInTile}</li>}
           {checkOtherTile && <li>{checkOtherTile}</li>}
           {visitorsByArrival.map((v) => (
@@ -725,7 +751,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
               </button>
             </li>
           ))}
-        </ul>
+        </PeopleGrid>
       )}
       {data.visitors.length === 0 && <p className="text-[#60514F]">Nobody has come in yet today.</p>}
     </>
