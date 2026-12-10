@@ -12,7 +12,7 @@ import { brusselsIso, icsFor, nextHalfHour, plusHours, roomNotes, todayInBrussel
 import type { BotInvoice } from "@/lib/invoice-payment"
 import { PartnerDialog } from "@/components/booking/partner-dialog"
 import { DURATIONS, NotesField, RoomChoice, RoomExtras, WhenFields } from "@/components/booking/room-fields"
-import { eur, EurSummary, type EurQuote, InvoiceConfirmation, InvoiceToRow, loadOrgs, type Org, OrgForm, OrgPicker, PayChoice } from "@/components/dashboard/euro-payment"
+import { eur, EurSummary, type EurQuote, InvoiceConfirmation, InvoiceToRow, listPrice, loadOrgs, type Org, OrgForm, OrgPicker, PayChoice } from "@/components/dashboard/euro-payment"
 
 /**
  * The dashboard's Cowork and Book a room, for the member or a guest: the
@@ -572,7 +572,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
                       className={`rounded-xl border-2 p-3 text-center text-sm transition ${chosenCowork?.id === i.id ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}
                     >
                       <span className="block font-semibold text-foreground">{inEur ? i.label.replace(/^Contributor c/, "C") : i.label}</span>
-                      <span className="block text-xs text-muted-foreground">{inEur && options.eur?.cowork[i.id] ? `${eur(options.eur.cowork[i.id].untaxed)} + VAT` : tokens(i.price)}</span>
+                      <span className="block text-xs text-muted-foreground">{inEur && options.eur?.cowork[i.id] ? vatText(options.eur.cowork[i.id]) : tokens(i.price)}</span>
                     </button>
                   ))}
                 </div>
@@ -891,13 +891,16 @@ function CreditsConfirmation({ what, credits }: { what: string; credits: { hours
   )
 }
 
-/** A price in euros as the website states them: before VAT, the list price struck through when members get a discount. */
+/** "€17.50 VAT incl." for a coworking day, "€35.00 + VAT" for a room. */
+const vatText = (q: EurQuote) => (q.vatIncluded ? `${eur(q.total)} VAT incl.` : `${eur(q.untaxed)} + VAT`)
+
+/** A price in euros as the website states them (VAT included or not), the list price struck through when members get a discount. */
 function EurPrice({ q }: { q: EurQuote }) {
-  const list = q.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0)
+  const list = listPrice(q)
   return (
     <span className="block">
       {q.discount > 0 && <span className="mr-1.5 text-xs text-muted-foreground line-through">{eur(list)}</span>}
-      {eur(q.untaxed)} <span className="text-xs font-normal text-muted-foreground">+ VAT</span>
+      {eur(q.vatIncluded ? q.total : q.untaxed)} <span className="text-xs font-normal text-muted-foreground">{q.vatIncluded ? "VAT incl." : "+ VAT"}</span>
       {q.discount > 0 && <span className="block text-xs font-normal text-muted-foreground">members −{q.discount}%</span>}
     </span>
   )

@@ -26,7 +26,12 @@ export const LANGS: Array<[Lang, string]> = [
 ]
 /** contact: the company Odoo has them as a contact of (not editable here). existing: saved as new but already in Odoo (same VAT number), linked with the details Odoo has. */
 export type Org = { id: number; name: string; vat: string | null; email: string | null; address: Address; billing: (Address & { id: number }) | null; self?: boolean; lang?: Lang; existing?: boolean; contact?: boolean; person?: { id: number; name: string; email: string } }
-export type EurQuote = { untaxed: number; vat: number; total: number; discount: number; lines: Array<{ label: string; quantity: number; unitPrice: number; discount: number }> }
+/** vatIncluded: a coworking day or half day, priced VAT included (the bot's lines then carry the price before VAT). */
+export type EurQuote = { untaxed: number; vat: number; total: number; discount: number; vatIncluded?: boolean; lines: Array<{ label: string; quantity: number; unitPrice: number; discount: number }> }
+
+/** The list price, before any member discount: VAT included for a VAT-included quote, before VAT otherwise. */
+export const listPrice = (q: EurQuote) =>
+  q.vatIncluded ? Math.round((q.total / (1 - q.discount / 100)) * 100) / 100 : q.lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0)
 
 export const eur = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR" }).format(n)
 
@@ -41,7 +46,31 @@ export const loadOrgs = (): Promise<Org[]> => post("orgs").then((r: { orgs: Org[
 
 /** The price in euros: list price, member discount, VAT, total. */
 export function EurSummary({ quote, label }: { quote: EurQuote; label: string }) {
-  const list = quote.lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0)
+  const list = listPrice(quote)
+  if (quote.vatIncluded) {
+    return (
+      <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
+        <div className="flex justify-between gap-3">
+          <span>{label}</span>
+          <span className={quote.discount ? "text-muted-foreground line-through" : ""}>{eur(list)}</span>
+        </div>
+        {quote.discount > 0 && (
+          <div className="flex justify-between gap-3">
+            <span>Member price (−{quote.discount}%)</span>
+            <span>{eur(quote.total)}</span>
+          </div>
+        )}
+        <div className="flex justify-between gap-3 text-muted-foreground">
+          <span>Of which VAT 21%</span>
+          <span>{eur(quote.vat)}</span>
+        </div>
+        <div className="flex justify-between gap-3 border-t border-border pt-1.5 text-base font-semibold text-foreground">
+          <span>Total</span>
+          <span>{eur(quote.total)}</span>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
       <div className="flex justify-between gap-3">
