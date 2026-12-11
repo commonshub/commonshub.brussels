@@ -123,7 +123,7 @@ export default async function CollectivePage({ params }: PageProps) {
             <CardTitle className="text-xl">Transactions</CardTitle>
             <CardDescription>Every transaction tagged {summary.label}, newest first.</CardDescription>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent>
             {rows.length ? (
               <FinanceTransactionTable
                 transactions={rows}

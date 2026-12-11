@@ -65,7 +65,7 @@ export default async function MonthlyTransactionsPage({ params }: PageProps) {
           <CardTitle className="text-xl">Transactions</CardTitle>
           <CardDescription>All transactions for {monthName}</CardDescription>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent>
           <FinanceTransactionTable
             transactions={augmentedTransactions}
             accountAddress=""
