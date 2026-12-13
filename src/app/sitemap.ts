@@ -63,6 +63,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 0.6,
     },
+    {
+      url: `${BASE_URL}/membership/ten-years`,
+      lastModified: now,
+      changeFrequency: "monthly",
+      priority: 0.4,
+    },
     // LLM-friendly markdown pages
     {
       url: `${BASE_URL}/llms.txt`,

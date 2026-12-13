@@ -14,7 +14,7 @@ import { KnownMembersPicker, type KnownMember } from "@/components/membership/kn
 import { User, Building2, Users } from "lucide-react";
 import { Laptop, Coins, CheckCircle, Megaphone, BadgePercent, KeyRound, MessageSquarePlus, Hash, Lightbulb, Users2 } from "lucide-react";
 import { CommunityActivityGallery } from "./community-activity-gallery";
-import { DEFAULT_MONTHLY, MONTHLY_PRICES, type MonthlyPrice } from "@/lib/membership-application";
+import { DEFAULT_MONTHLY, MONTHLY_PRICES, TEN_YEARS_RANGE, type MonthlyPrice } from "@/lib/membership-application";
 
 // As on the poster (/membership/poster). Coworking is an extra service,
 // charged separately with VAT: membership doesn't include it (see the fine print).
@@ -324,6 +324,15 @@ export function MembershipJoinSection() {
               <span className="font-semibold">{prices[memberType]}</span>{" "}
               <span className="text-sm text-muted-foreground">Rooms and events are booked separately and invoiced with VAT.</span>
             </p>
+            {memberType === "individual" && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                In for the long run? Once you&apos;re accepted, you can also pay{" "}
+                <Link href={`/membership/ten-years?amount=${monthly * 100}`} className="font-medium text-primary hover:underline">
+                  ten years at once
+                </Link>
+                : {TEN_YEARS_RANGE}.
+              </p>
+            )}
             {memberType === "community" && (
               <p className="mt-2 text-xs text-muted-foreground">
                 * When it&apos;s idle, subject to community activities, without cleaning or stewarding.

@@ -34,6 +34,22 @@ export const YEARLY_PRICES = MONTHLY_PRICES.map((p) => ({ amount: p.amount * 10,
 /** The page with the bank details for a year's membership, tied to the application by its opaque id (no name or email in the link). */
 export const yearlyPayUrl = (amount: number, applicationId?: string) => `${SITE}/membership/pay/${amount}${applicationId ? `?ref=${encodeURIComponent(applicationId)}` : ""}`
 export const DEFAULT_MONTHLY: MonthlyPrice = 15
+/**
+ * Or ten years, paid once: a hundred months' worth, at the same three levels.
+ * lib/membership-ten-years.ts has the rest; kept here so this module stays free of server imports.
+ */
+export const TEN_YEARS_PRICES = MONTHLY_PRICES.map((p) => ({ amount: p.amount * 100, label: p.label }))
+export const DEFAULT_TEN_YEARS = DEFAULT_MONTHLY * 100
+/** "€1,000, €1,500 or €2,000" */
+export const TEN_YEARS_RANGE = ((all) => `${all.slice(0, -1).join(", ")} or ${all.at(-1)}`)(TEN_YEARS_PRICES.map((p) => `€${p.amount.toLocaleString("en-GB")}`))
+/** The ten-year page, on one amount when given (a valid one), tied to the application by its opaque id. */
+export const tenYearsPayUrl = (amount?: number, applicationId?: string) => {
+  const q = new URLSearchParams()
+  if (amount && TEN_YEARS_PRICES.some((p) => p.amount === amount)) q.set("amount", String(amount))
+  if (applicationId) q.set("ref", applicationId)
+  const s = q.toString()
+  return `${SITE}/membership/ten-years${s ? `?${s}` : ""}`
+}
 
 /**
  * The membership's Stripe payment links, each with its id: a checkout on any
@@ -382,6 +398,7 @@ export function buildAcceptedEmail(a: Application, vouchers: Array<{ name: strin
           { button: `Pay €${a.monthly ?? 10} a month`, href: paymentUrl },
           { title: "Monthly, by card", boxes: MONTHLY_PRICES.map((p) => ({ amount: `€${p.amount}`, label: p.label, href: paymentUrlFor({ ...a, monthly: p.amount }), selected: p.amount === (a.monthly ?? 10) })) },
           { title: "Or the whole year, by bank transfer (two months free)", boxes: YEARLY_PRICES.map((p) => ({ amount: `€${p.amount}`, label: p.label, href: yearlyPayUrl(p.amount, a.id) })) },
+          { title: "Or ten years at once, by card or bank transfer", boxes: TEN_YEARS_PRICES.map((p) => ({ amount: `€${p.amount.toLocaleString("en-GB")}`, label: p.label, href: tenYearsPayUrl(p.amount, a.id) })) },
         ]
       : [{ button: "Pay my membership", href: paymentUrl }]),
     { p: "As soon as you've paid, you'll receive the onboarding email: how to open the door, how to join the conversations on Discord, and your first steps in the community." },
