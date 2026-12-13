@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import Image from "next/image"
 
 import { TshirtOrder } from "@/components/tshirt/tshirt-order"
 import { batchClosed, TSHIRT } from "@/lib/tshirt"
@@ -51,33 +50,7 @@ export default function TshirtPage() {
         )}
       </p>
 
-      <h2 className="mt-8 mb-3 text-lg font-semibold text-foreground">The shirt</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {LOOKS.map((look) => (
-          <section key={look.slug} className="rounded-xl border border-border bg-background p-3">
-            <h3 className="mb-2 text-sm font-semibold text-foreground">
-              {look.colour} <span className="font-normal text-muted-foreground">· {look.print}</span>
-            </h3>
-            <div className="grid grid-cols-2 gap-2">
-              {(["front", "back"] as const).map((side) => (
-                <figure key={side}>
-                  <Image
-                    src={`/images/tshirt/${look.slug}-${side}.jpg`}
-                    alt={`${look.colour} Commons Hub T-shirt, ${side}${side === "front" ? ": orange circle with cream asterisk on the chest" : ": Community is immunity network print"}`}
-                    width={323}
-                    height={462}
-                    className="aspect-square w-full rounded-lg bg-white object-cover object-[50%_20%]"
-                  />
-                  <figcaption className="mt-1 text-center text-[0.7rem] uppercase tracking-wider text-muted-foreground">{side}</figcaption>
-                </figure>
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
-
-      <h2 className="mt-8 mb-3 text-lg font-semibold text-foreground">Your order</h2>
-      <TshirtOrder unitPrice={TSHIRT.unitPrice} colours={TSHIRT.colours} sizes={TSHIRT.sizes} maxPerLine={TSHIRT.maxPerLine} />
+      <TshirtOrder unitPrice={TSHIRT.unitPrice} colours={TSHIRT.colours} sizes={TSHIRT.sizes} maxPerLine={TSHIRT.maxPerLine} looks={LOOKS} />
 
       <div className="mt-10 border-t border-border pt-4 text-sm text-muted-foreground">
         <h2 className="mb-1 text-sm font-semibold text-foreground">Practical details</h2>
