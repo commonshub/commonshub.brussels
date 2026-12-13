@@ -16,17 +16,20 @@ import type Stripe from "stripe"
 import settings from "@/settings/settings.json"
 
 import { fromSite } from "./email-address"
-import { TEN_YEARS_AMOUNT } from "./membership-application"
+import { DEFAULT_TEN_YEARS, TEN_YEARS_PRICES } from "./membership-application"
 
 export const TEN_YEARS = {
-  /** Euros, once. Ten years of the solidarity year (€100), two-thirds of the regular one (€150). */
-  amount: TEN_YEARS_AMOUNT,
   years: 10,
   kind: "membership-10y",
 } as const
 
+/** One of the three amounts (€1,000, €1,500, €2,000) from a link or a form, else the regular one. */
+export function tenYearsPrice(raw: unknown): (typeof TEN_YEARS_PRICES)[number] {
+  return TEN_YEARS_PRICES.find((p) => String(p.amount) === String(raw)) ?? TEN_YEARS_PRICES.find((p) => p.amount === DEFAULT_TEN_YEARS)!
+}
+
 /** What it comes to per month, rounded to the euro: "about €8 a month". */
-export const perMonth = () => Math.round(TEN_YEARS.amount / (TEN_YEARS.years * 12))
+export const perMonth = (amount: number) => Math.round(amount / (TEN_YEARS.years * 12))
 
 /** The day the membership ends: ten years after `from`, in Brussels. */
 export function tenYearsUntil(from = new Date()): string {
@@ -41,8 +44,9 @@ export const cleanRef = (raw: unknown): string | null => (typeof raw === "string
 /** The transfer's message: the application's id when we have one, so the transfer is matched to it. */
 export const transferMessage = (ref: string | null) => (ref ? `Membership ${ref}` : "Membership 10 years")
 
-export function checkoutParams({ origin, ref, discordId }: { origin: string; ref: string | null; discordId?: string | null }): Stripe.Checkout.SessionCreateParams {
-  const metadata = { kind: TEN_YEARS.kind, years: String(TEN_YEARS.years), ...(ref ? { application: ref } : {}), ...(discordId ? { discordId } : {}) }
+export function checkoutParams({ origin, amount, ref, discordId }: { origin: string; amount: number; ref: string | null; discordId?: string | null }): Stripe.Checkout.SessionCreateParams {
+  const price = tenYearsPrice(amount)
+  const metadata = { kind: TEN_YEARS.kind, years: String(TEN_YEARS.years), level: price.label, ...(ref ? { application: ref } : {}), ...(discordId ? { discordId } : {}) }
   return {
     mode: "payment",
     line_items: [
@@ -50,7 +54,7 @@ export function checkoutParams({ origin, ref, discordId }: { origin: string; ref
         quantity: 1,
         price_data: {
           currency: "eur",
-          unit_amount: TEN_YEARS.amount * 100,
+          unit_amount: price.amount * 100,
           product_data: { name: "Commons Hub membership: ten years", description: `Individual membership of the Commons Hub Brussels for ${TEN_YEARS.years} years, paid once.` },
         },
       },
@@ -62,7 +66,7 @@ export function checkoutParams({ origin, ref, discordId }: { origin: string; ref
     metadata,
     payment_intent_data: { description: "Commons Hub membership: ten years", metadata },
     success_url: `${origin}/membership/ten-years/thanks?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/membership/ten-years${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`,
+    cancel_url: `${origin}/membership/ten-years?amount=${price.amount}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
   }
 }
 
@@ -78,7 +82,7 @@ export function hubEmail(s: Stripe.Checkout.Session, now = new Date()): { subjec
       "",
       `Name: ${c?.name ?? "—"}`,
       `Email: ${c?.email ?? "—"}`,
-      `Paid: €${((s.amount_total ?? 0) / 100).toFixed(2)}${s.payment_status === "paid" ? "" : " (SEPA debit pending)"}`,
+      `Paid: €${((s.amount_total ?? 0) / 100).toFixed(2)}${s.metadata?.level ? ` (${s.metadata.level.toLowerCase()})` : ""}${s.payment_status === "paid" ? "" : ", SEPA debit pending"}`,
       `Member until: ${tenYearsUntil(now)}`,
       s.metadata?.application ? `Application: ${s.metadata.application} (onboarded like any paid membership)` : "No application: check they are a member or were accepted.",
       s.metadata?.discordId ? `Discord: ${s.metadata.discordId}` : "",

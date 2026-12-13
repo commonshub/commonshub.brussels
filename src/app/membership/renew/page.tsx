@@ -3,7 +3,7 @@ import { headers } from "next/headers"
 import QRCode from "qrcode"
 
 import { BANK_DETAILS, epcQrPayload, formatIban } from "@/lib/bank-details"
-import { TEN_YEARS_AMOUNT } from "@/lib/membership-application"
+import { TEN_YEARS_RANGE } from "@/lib/membership-application"
 import { bankCommunication, verifyRenew, YEARLY_AMOUNT } from "@/lib/membership-reminder"
 import { monthlyCheckoutUrl, monthlyPriceFor, recentPayments, type RecentPayment } from "@/lib/membership-renewal"
 
@@ -144,10 +144,10 @@ export default async function RenewMembershipPage({ searchParams }: { searchPara
       {!claim.o && (
         <p className="mt-6 text-sm text-muted-foreground">
           Or never renew again:{" "}
-          <a href="/membership/ten-years" className="font-medium text-primary underline-offset-2 hover:underline">
-            ten years at once, €{TEN_YEARS_AMOUNT.toLocaleString("en-GB")}
+          <a href={`/membership/ten-years?amount=${monthly.amount * 100}`} className="font-medium text-primary underline-offset-2 hover:underline">
+            ten years at once
           </a>
-          , by card or bank transfer.
+          : {TEN_YEARS_RANGE}, by card or bank transfer.
         </p>
       )}
       <p className="mt-8 text-sm text-muted-foreground">Questions, or would you rather stop? Just reply to the email you received.</p>
