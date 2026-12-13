@@ -34,6 +34,9 @@ export const YEARLY_PRICES = MONTHLY_PRICES.map((p) => ({ amount: p.amount * 10,
 /** The page with the bank details for a year's membership, tied to the application by its opaque id (no name or email in the link). */
 export const yearlyPayUrl = (amount: number, applicationId?: string) => `${SITE}/membership/pay/${amount}${applicationId ? `?ref=${encodeURIComponent(applicationId)}` : ""}`
 export const DEFAULT_MONTHLY: MonthlyPrice = 15
+/** The ten-year membership, paid once (lib/membership-ten-years.ts has the rest; kept here so this module stays free of server imports). */
+export const TEN_YEARS_AMOUNT = 1000
+export const tenYearsPayUrl = (applicationId?: string) => `${SITE}/membership/ten-years${applicationId ? `?ref=${encodeURIComponent(applicationId)}` : ""}`
 
 /**
  * The membership's Stripe payment links, each with its id: a checkout on any
@@ -382,6 +385,7 @@ export function buildAcceptedEmail(a: Application, vouchers: Array<{ name: strin
           { button: `Pay €${a.monthly ?? 10} a month`, href: paymentUrl },
           { title: "Monthly, by card", boxes: MONTHLY_PRICES.map((p) => ({ amount: `€${p.amount}`, label: p.label, href: paymentUrlFor({ ...a, monthly: p.amount }), selected: p.amount === (a.monthly ?? 10) })) },
           { title: "Or the whole year, by bank transfer (two months free)", boxes: YEARLY_PRICES.map((p) => ({ amount: `€${p.amount}`, label: p.label, href: yearlyPayUrl(p.amount, a.id) })) },
+          { before: "In for the long run?", link: `Ten years at once, €${TEN_YEARS_AMOUNT.toLocaleString("en-GB")}`, href: tenYearsPayUrl(a.id), after: "by card or bank transfer." },
         ]
       : [{ button: "Pay my membership", href: paymentUrl }]),
     { p: "As soon as you've paid, you'll receive the onboarding email: how to open the door, how to join the conversations on Discord, and your first steps in the community." },

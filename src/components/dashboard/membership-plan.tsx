@@ -1,10 +1,11 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { CreditCard, Loader2 } from "lucide-react"
 
-import { DEFAULT_MONTHLY, MONTHLY_PRICES, PAYMENT_LINKS, YEARLY_PRICES } from "@/lib/membership-application"
+import { DEFAULT_MONTHLY, MONTHLY_PRICES, PAYMENT_LINKS, TEN_YEARS_AMOUNT, YEARLY_PRICES } from "@/lib/membership-application"
 import type { MemberPlan, PlanCandidate } from "@/lib/member-plan"
 import { AddEmailCard } from "./add-email"
 
@@ -174,6 +175,14 @@ function YourPlan({ plan }: { plan: MemberPlan }) {
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">
           {plan.interval === "year" ? "You paid for the year: you can change your plan when it renews." : "To change your plan, write to hello@commonshub.brussels."}
+        </p>
+      )}
+      {!plan.organisation && !plan.pending && !endsOn && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          In for the long run?{" "}
+          <Link href="/membership/ten-years" className="font-medium text-primary underline-offset-2 hover:underline">
+            Pay ten years at once, €{TEN_YEARS_AMOUNT.toLocaleString("en-GB")}
+          </Link>
         </p>
       )}
       {message && <p className={`mt-2 text-sm ${message.ok ? "text-foreground" : "text-destructive"}`}>{message.text}</p>}
