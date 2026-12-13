@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import Stripe from "stripe"
 
+import { ForgetTshirtOrder } from "@/components/tshirt/tshirt-order"
 import { TSHIRT } from "@/lib/tshirt"
 import { notifyHubOnce, orderStands } from "@/lib/tshirt-order-email"
 
@@ -30,6 +31,7 @@ export default async function TshirtThanksPage({ searchParams }: { searchParams:
     <div className="mx-auto max-w-lg px-4 pb-10 pt-6">
       {ok && session ? (
         <>
+          <ForgetTshirtOrder />
           <div className="text-4xl">👕</div>
           <h1 className="mt-2 text-2xl font-bold text-foreground">Thank you for your order!</h1>
           <p className="mt-2 text-foreground">{session.metadata?.order}</p>

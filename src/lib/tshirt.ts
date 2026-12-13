@@ -67,3 +67,43 @@ export function batchClosed(now = new Date()): boolean {
   const today = now.toLocaleDateString("en-CA", { timeZone: "Europe/Brussels" })
   return today > TSHIRT.batchCloses
 }
+
+/** Where the order page keeps the order being made, in the browser. */
+export const TSHIRT_ORDER_KEY = "chb:tshirt-order"
+
+/** A row of the order page: no size chosen yet is "". */
+export interface DraftRow {
+  colour: string
+  size: string
+  quantity: number
+}
+
+/**
+ * The order the page saved, if it still makes sense: rows of colours we
+ * sell, sizes we sell (or none yet), quantities in range. Anything else
+ * (an old catalogue, a hand-edited value) is dropped; null when nothing is left.
+ */
+export function restoreRows(
+  raw: string | null,
+  catalogue: { colours: readonly string[]; sizes: readonly string[]; maxPerLine: number } = TSHIRT,
+): { rows: DraftRow[]; active: number } | null {
+  if (!raw) return null
+  let saved: { rows?: unknown; active?: unknown }
+  try {
+    saved = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(saved?.rows)) return null
+  const rows = (saved.rows as Array<Partial<DraftRow>>)
+    .slice(0, catalogue.colours.length * catalogue.sizes.length * 2)
+    .filter((r) => r && catalogue.colours.includes(String(r.colour)))
+    .map((r) => ({
+      colour: String(r.colour),
+      size: catalogue.sizes.includes(String(r.size)) ? String(r.size) : "",
+      quantity: Math.max(1, Math.min(catalogue.maxPerLine, Math.floor(Number(r.quantity)) || 1)),
+    }))
+  if (rows.length === 0) return null
+  const active = Number.isInteger(saved.active) ? Math.max(0, Math.min(rows.length - 1, saved.active as number)) : rows.length - 1
+  return { rows, active }
+}
