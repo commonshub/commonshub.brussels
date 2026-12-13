@@ -69,6 +69,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 0.4,
     },
+    {
+      url: `${BASE_URL}/prepay`,
+      lastModified: now,
+      changeFrequency: "monthly",
+      priority: 0.4,
+    },
     // LLM-friendly markdown pages
     {
       url: `${BASE_URL}/llms.txt`,
