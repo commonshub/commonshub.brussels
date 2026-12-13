@@ -6,9 +6,23 @@ import { batchClosed, TSHIRT } from "@/lib/tshirt"
 // The batch deadline is read at request time.
 export const dynamic = "force-dynamic"
 
+const TITLE = "The Commons Hub T-shirt: pre-order"
+const DESCRIPTION = `Recycled cotton, printed for the community: the Commons Hub asterisk on the chest, Community is immunity across the back. Black or cream, S to XL, €${TSHIRT.unitPrice} VAT included, pickup at the Hub.`
+
+// The share image is app/tshirt/opengraph-image.tsx: Next adds og:image and twitter:image for it.
 export const metadata: Metadata = {
-  title: "The Commons Hub T-shirt | Commons Hub Brussels",
-  description: "Recycled cotton, printed for the community: the Commons Hub asterisk on the chest, Community is immunity across the back. €35, pickup at the Hub.",
+  title: `${TITLE} | Commons Hub Brussels`,
+  description: DESCRIPTION,
+  alternates: { canonical: "/tshirt" },
+  openGraph: {
+    type: "website",
+    url: "/tshirt",
+    siteName: "Commons Hub Brussels",
+    title: TITLE,
+    description: DESCRIPTION,
+    locale: "en_BE",
+  },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 }
 
 const LOOKS = [
