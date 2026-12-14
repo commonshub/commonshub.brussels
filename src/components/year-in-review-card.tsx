@@ -1,6 +1,6 @@
 /**
  * The invitation to open a year's review (a static page in public/<year>/report),
- * shown on the year's report page. Its picture is the review's own share image.
+ * shown on the year's report page. Its picture is the review's animated cover.
  */
 export const YEAR_IN_REVIEW: Record<string, { stats: [string, string][] }> = {
   "2026": {
@@ -26,11 +26,11 @@ export function YearInReviewCard({ year }: { year: string }) {
       <div className="flex items-center overflow-hidden bg-[#faf4ef]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={`${href}/og.png`}
+          src={`${href}/cover.gif`}
           alt={`The ${year} year in review: “A year in common”, with photos of the Commons Hub`}
           width={1200}
-          height={630}
-          className="aspect-[1200/630] w-full transition duration-300 group-hover:scale-[1.02]"
+          height={600}
+          className="aspect-[2/1] w-full transition duration-300 group-hover:scale-[1.02]"
         />
       </div>
       <div className="flex min-w-0 flex-col justify-center gap-3 p-6 sm:p-8">

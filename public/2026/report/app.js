@@ -144,9 +144,7 @@ let period='nov',metric='issued',monthFocus=10
 const metrics={issued:'CHT issued',burned:'CHT burned',received:'Euros in',paid:'Euros out'}
 const sign=`<svg aria-hidden="true" viewBox="0 0 200 200" class="symbol"><circle cx="100" cy="100" r="98" fill="#001309"/><path d="M100 2a98 98 0 0 0 0 196 49 49 0 0 0 0-98 49 49 0 0 1 0-98" fill="#ff4c02"/><circle cx="100" cy="51" r="14" fill="#ff4c02"/><circle cx="100" cy="149" r="14" fill="#001309"/></svg>`
 let withoutHack=false
-const rankState={tokens:{year:1,option:0},euros:{year:1,option:0}}
 const expanded=new Set()
-const titles={receivers:'Top CHT receivers',spenders:'Top CHT spenders',customers:'Top customers',vendors:'Top vendors'}
 function cash(item){
   return withoutHack?{...item,paid:item.adjustedPaid}:item
 }
@@ -158,53 +156,16 @@ function changeLoss(exclude){
   economy()
   el('lossSwitch').focus({preventScroll:true})
 }
-function boardOption(group,key,value){
-  rankState[group][key]=value
-  drawBoards(group)
-  el(group+'-'+key+'-'+value).focus({preventScroll:true})
-}
 function jumpTo(group){
   let target=el(group)
   target.scrollIntoView({block:'start'})
   target.focus({preventScroll:true})
 }
-function toggles(group,key,names,caption){
-  return `<div class="choices" role="group" aria-label="${caption}">${names.map(([label,value])=>`<button id="${group}-${key}-${value}" aria-pressed="${value===rankState[group][key]}" onclick="boardOption('${group}','${key}',${value})">${label}</button>`).join('')}</div>`
-}
-function drawBoards(group){
-  const token=group==='tokens'
-  const {option}=rankState[group]
-  const interval=token&&period==='dec'?'1 Jan – 13 Dec':'1 Jan – 30 Nov'
-  const title=token?'Who received and spent CHT?':'Who paid whom?'
-  const note=token?
-    (option?'These totals include transfers between wallets. Transfers leave the token supply unchanged.':'Members receive new CHT for contributions. The Hub burns tokens when members redeem them.') :
-    'Only money received from customers and paid to vendors counts here. Both years cover January to November, grouped by the month of the bill.'
-  const sides=token?['receivers','spenders']:['customers','vendors']
-  el(group).innerHTML=`<div class="label">${token?'Yin · Tokens':'Yang · Euros'}　/　${interval}</div>
-    <h2>${title}</h2><p class="rank-note">${note}${token?' Names come from the Hub’s public profiles and Nostr.':''}</p>
-    <div class="rank-controls">
-      ${token?toggles(group,'option',[['Issued & burned',0],['Include transfers',1]],'CHT ranking method'):''}
-      <div class="rank-year"><span>Rank by</span>${toggles(group,'year',[['2026',1],['2025',0]],'Rank '+(token?'wallets':'businesses')+' by year')}</div>
-    </div>
-    <div class="boards">${sides.map(side=>`<article id="${side}" class="board">${board(side,group)}</article>`).join('')}</div>`
-}
-function toggleBoard(side,group){
-  if(expanded.has(side))expanded.delete(side)
-  else expanded.add(side)
-  const focus=el(side+'-more')
-  const before=focus.getBoundingClientRect().top
-  el(side).innerHTML=board(side,group)
-  const next=el(side+'-more')
-  if(!expanded.has(side)){
-    scrollBy(0,next.getBoundingClientRect().top-before)
-  }
-  next.focus({preventScroll:true})
-}
 function signedChange(n,fmt){
   return (n<0?'−':n>0?'+':'')+fmt(Math.abs(n))
 }
 function changeLabel(newer,older,fmt){
-  // The comparison always runs from 2025 to 2026, even when ranked by 2025.
+  // The comparison always runs from 2025 to 2026.
   if(newer==null||older==null)
     return `<span class="change only">${newer==null?'2025':'2026'} only</span>`
   const delta=Math.round((newer-older)*1e6)/1e6
@@ -212,59 +173,281 @@ function changeLabel(newer,older,fmt){
   const percent=older>0?signedChange(100*delta/older,n=>n<0.05?'&lt;0.1%':n.toLocaleString('en-GB',{maximumFractionDigits:1})+'%'):''
   return `<span class="change ${delta>0?'gain':'drop'}"><b>${signedChange(delta,fmt)}</b>${percent?' <span>'+percent+'</span>':''}</span>`
 }
-function board(side,group){
-  const token=group==='tokens', idx=token?period+side:side
-  const {year,option}=rankState[group]
-  const source=data[year].rankings[idx]
-  const summary=source.stats[option]
-  const shown=expanded.has(side)?10:5
-  const value=r=>!r?null:token?Math.round((r.direct+(option?r.peer:0))*1e6)/1e6:r.paid
-  const money=n=>amount(token?'issued':'paid',n)
+// A single volume definition for sizing and both years of the comparison.
+const volume=r=>r==null?null:Math.round((r.direct+(r.peer||0))*1e6)/1e6
+const portraits=['contributors','spenders']
+const recipients={
+  commonshub:{name:'Commons Hub Brussels',label:'Commons Hub',logo:'/2026/report/commonshub-icon.svg'},
+  opencollective:{name:'Open Collective',label:'Open Collective',logo:'/2026/report/opencollective.png'}
+}
+function transferPanel(interval){
+  return `<article class="transfer-panel" id="transfers" tabindex="-1" aria-labelledby="transfers-heading">
+    <div><h3 id="transfers-heading">Transfers to organisations</h3>
+      <p>Hover or tap a logo to compare CHT received in 2026 and 2025 (${interval}).</p>
+    </div>
+    ${Object.entries(recipients).map(([key,org])=>`<button type="button" class="person recipient"
+        data-side="transfers" data-wallet="${key}" aria-label="${org.name}, CHT received"
+        aria-expanded="false" aria-controls="portrait-info">
+        <span class="portrait"><img src="${org.logo}" alt="" width="90" height="90"></span>
+        <span class="caption">${org.label}</span>
+      </button>`).join('')}
+  </article>`
+}
+function transferInfo(key){
+  const [before,r]=data.map(y=>y.organisationTransfers[period][key])
+  const fmt=n=>amount('issued',n)
+  const detail=row=>row.transfers?`${row.transfers} transfer${row.transfers===1?'':'s'} from ${row.senders} wallet${row.senders===1?'':'s'}`:'No transfers'
+  return `<div class="portrait-heading">${recipients[key].name}</div>
+    <div class="portrait-total"><strong>${fmt(r.received)}</strong> in 2026</div>
+    <div>${detail(r)}</div>
+    <div class="portrait-change transfer-change">
+      <b>${fmt(before.received)} in 2025</b>
+      <span>${detail(before)}</span>
+      ${changeLabel(r.received,before.received,fmt)}
+    </div>`
+}
+function walletMark(key){
+  // Geometric avatars are reserved for unlinked wallets. No invented faces.
+  const variant=parseInt(key.slice(-4),16)
+  const colors=[['#ff4c02','#ffe6c9'],['#00685d','#def599'],['#c8bafa','#2c175c']][variant%3]
+  const leaves=[8,6,10][variant%3]
+  return `<svg aria-hidden="true" viewBox="0 0 100 100" class="identicon">
+    <rect width="100" height="100" fill="${colors[0]}"/>
+    ${Array.from({length:leaves},(_,i)=>`<ellipse cx="50" cy="31" rx="${variant%3===1?10:7}" ry="18" transform="rotate(${360*i/leaves} 50 50)" fill="${colors[1]}"/>`).join('')}
+    <circle cx="50" cy="50" r="11" fill="${colors[0]}"/></svg>`
+}
+function renderPortraits(){
+  const target=el('tokens')
+  const rows=side=>now.rankings[period+side].rows
+  const max=Math.max(...portraits.flatMap(side=>rows(side).map(volume)))
+  const interval=period==='dec'?'1 Jan – 13 Dec':'1 Jan – 30 Nov'
+  const panel=side=>{
+    const incoming=side==='contributors'
+    const title=incoming?'Top 20 contributors':'Top 20 spenders'
+    const records=rows(side)
+    const photo=(r,i)=>{
+      const name=r.display||'Unidentified wallet '+r.name
+      const label=r.display?name.split(' ')[0]:'…'+r.name.slice(-4)
+      const size=(12+16*Math.sqrt(volume(r)/max)).toFixed(3)
+      const image=r.avatar?`<img src="/2026/report/portraits/${r.avatar}.jpg" alt="" width="128" height="128">`:walletMark(r.name)
+      return `<button type="button" class="person${label.length>=11?' wide-caption':''}" style="--diameter:${size}cqw" data-position="${i}" data-side="${side}" data-wallet="${r.name}" aria-label="${escapeText(name).replaceAll('"','&quot;')}, CHT ${incoming?'earned':'spent'}" aria-expanded="false" aria-controls="portrait-info">
+        <span class="portrait">${image}</span><span class="caption">${escapeText(label).replace(/(\.btc)$/,'<span class="suffix">$1</span>')}</span>
+      </button>`
+    }
+    const bands=[[0,3],[3,7],[7,11],[11,15],[15,20]]
+    return `<article id="${side}" class="gallery">
+      <header class="gallery-head"><div><h3>${title}</h3>
+        <p>${incoming?'Members who received the most tokens for their contributions to the community.':'Members who spent the most tokens on Hub services or sent them to others.'}</p></div>
+        <svg viewBox="0 0 48 48" aria-hidden="true" class="direction"><circle cx="24" cy="24" r="24" fill="currentColor"/><path d="M15 33L33 15M15 15H33V33" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </header>
+      <div class="portraits">${bands.map(([start,end])=>`<div class="portrait-band" style="--count:${end-start}">${records.slice(start,end).map((r,i)=>photo(r,start+i)).join('')}</div>`).join('')}</div>
+    </article>`
+  }
+  target.innerHTML=`<div class="label">Yin · CHT / ${interval} 2026</div>
+    <h2>Who earned and spent CHT?</h2>
+    <p class="rank-note">Larger portraits mean more CHT. Spending includes transfers out. Hover or tap to compare with 2025.</p>
+    <div class="boards">${portraits.map(panel).join('')}</div>
+    ${transferPanel(interval)}
+    <div id="portrait-info" class="portrait-info" role="tooltip" hidden></div>`
+  bindPortraits(target)
+}
+function portraitInfo(btn){
+  const {side,position,wallet}=btn.dataset
+  if(side==='transfers')return transferInfo(wallet)
+  const incoming=side==='contributors'
+  const [before,r]=data.map(y=>y.rankings[period+side].rows[position])
+  const total=volume(r),prior=volume(before)
+  const fmt=n=>amount('issued',n)
+  const n=r.n+(r.transfers||0)
+  const name=r.display||'Unidentified wallet · '+r.name
+  return `<div class="portrait-heading">${escapeText(name)}</div>
+    <div class="portrait-total"><strong>${fmt(total)}</strong> ${incoming?'earned':'spent'}</div>
+    ${incoming?'':`<div class="portrait-parts">
+      <span>Redeemed</span><b>${fmt(r.direct)}</b>
+      <span>Transfers out</span><b>${fmt(r.peer)}</b>
+    </div>`}
+    <div class="portrait-change">${prior==null?'No matching record in 2025':`${fmt(prior)} in 2025 ${changeLabel(total,prior,fmt)}`}</div>
+    <div class="portrait-activity">${n} ${incoming?'award':'transaction'}${n===1?'':'s'} · ${r.months} active month${r.months===1?'':'s'}</div>`
+}
+let closePortrait=()=>{}
+function bindPortraits(root){
+  const info=el('portrait-info')
+  const buttons=[...root.querySelectorAll('.person')]
+  let active=null, pinned=null
+  function hide(){
+    if(!active)return
+    active.setAttribute('aria-expanded','false')
+    active.removeAttribute('aria-describedby')
+    buttons.forEach(btn=>btn.classList.remove('related'))
+    info.hidden=true
+    info.replaceChildren()
+    active=null
+    pinned=null
+  }
+  closePortrait=hide
+  function show(btn){
+    if(btn===active)return
+    hide()
+    active=btn
+    buttons.forEach(b=>b.classList.toggle('related',b!==btn&&b.dataset.wallet===btn.dataset.wallet))
+    info.innerHTML=portraitInfo(btn)
+    info.hidden=false
+    btn.setAttribute('aria-expanded','true')
+    btn.setAttribute('aria-describedby',info.id)
+    const rect=btn.querySelector('.portrait').getBoundingClientRect()
+    const {width:w,height:h}=info.getBoundingClientRect()
+    const x=Math.min(document.documentElement.clientWidth-w-12,Math.max(12,rect.left+(rect.width-w)/2))
+    const y=rect.top>=h+24?rect.top-h-12:Math.min(innerHeight-h-12,rect.bottom+30)
+    info.style.left=x+'px'
+    info.style.top=Math.max(10,y)+'px'
+  }
+  for(const btn of buttons){
+    btn.onpointerenter=e=>{if(e.pointerType==='mouse')show(btn)}
+    btn.onpointerleave=e=>{if(e.pointerType==='mouse'&&active===btn&&pinned!==btn)hide()}
+    btn.onfocus=()=>{
+      if(btn.matches(':focus-visible'))requestAnimationFrame(()=>{
+        if(btn===document.activeElement&&btn.matches(':focus-visible'))show(btn)
+      })
+    }
+    btn.onblur=()=>{if(active===btn)hide()}
+    btn.onclick=e=>{
+      if(e.pointerType==='mouse'&&e.detail!==0&&active===btn)return
+      if(pinned===btn){hide();return}
+      show(btn)
+      pinned=btn
+    }
+  }
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePortrait()})
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.person'))closePortrait()})
+window.addEventListener('resize',()=>closePortrait(),{passive:true})
+window.addEventListener('scroll',()=>closePortrait(),{passive:true})
+
+
+const euroSides=['customers','vendors']
+const cashAmount=n=>amount('paid',n)
+let topic=''
+function drawEuros(){
+  const topics=[...new Set(euroSides.flatMap(s=>now.rankings[s].rows.flatMap(r=>r.topics)))].sort()
+  const previous=[...new Set(euroSides.flatMap(s=>old.rankings[s].rows.flatMap(r=>r?.topics||[])))].sort()
+  el('euros').innerHTML=`<div class="label">Yang · Euros　/　1 Jan – 30 Nov</div>
+    <h2>Who paid whom?</h2>
+    <p class="rank-note">See what customers paid the Hub and what the Hub paid vendors. Both years show payments after refunds, grouped by bill month.</p>
+    <div class="topic-line">
+      <label for="topic-filter">Explore the top 20 by topic</label>
+      <span class="select-topic"><select id="topic-filter" onchange="chooseTopic(this.value)">
+        <option value="">All topics</option>
+        ${topics.map(t=>`<option value="${t}" ${t===topic?'selected':''}>#${t}</option>`).join('')}
+        ${previous.map(t=>`<option value="2025-${t}" ${'2025-'+t===topic?'selected':''}>#${t} (2025)</option>`).join('')}
+      </select></span>
+    </div>
+    <p id="topic-hint" hidden>Amounts cover all payments to or from each partner across all topics.</p>
+    <div class="boards" aria-live="polite">${euroSides.map(side=>`<article id="${side}" class="board">${euroBoard(side)}</article>`).join('')}</div>`
+  el('topic-hint').hidden=!topic
+}
+function buildingCosts(){
+  const assessment=[['property','Property'],['office','Office'],['surfaces','Non-residential surfaces']]
+  const headline=(key)=>`<div class="cost-amount">
+    <strong>${cashAmount(now.costs[key])}</strong>${changeLabel(now.costs[key],old.costs[key],cashAmount)}
+    <span>${cashAmount(old.costs[key])} in 2025</span></div>`
+  const detail=(label,read)=>`<tr><th scope="row">${label}</th>${[now,old].map(y=>{
+    const value=read(y.costs)
+    return `<td>${value==null?'<span aria-label="No separate assessment">—</span>':cashAmount(value)}</td>`
+  }).join('')}</tr>`
+  const until=period==='nov'?'30 Nov':'13 Dec'
+  return `<section id="costs" class="section rankings" tabindex="-1">
+    <div class="label">The cost of sharing the space</div>
+    <h2>Rent and taxes</h2>
+    <div class="boards building-costs">
+      <article class="cost-card">
+        <h3>Building taxes</h3>
+        <span class="cost-period">The Hub’s share for all of 2026</span>
+        ${headline('taxes')}
+        <table aria-label="Annual building tax assessments">
+          <thead><tr><th scope="col">Tax</th><th scope="col">2026</th><th scope="col">2025</th></tr></thead>
+          <tbody>${assessment.map(([key,label])=>detail(label,c=>c.levies[key])).join('')}</tbody>
+        </table>
+        <p>We count each tax in the year it covers. The Hub paid the 2025 office tax in September 2026. The 2026 total includes amounts still due.</p>
+        <a href="https://commonshub.brussels/taxes">See how the Hub’s share is calculated ↗</a>
+      </article>
+      <article class="cost-card">
+        <h3>Monthly rent</h3>
+        <span class="cost-period">Rent for December 2026</span>
+        ${headline('rent')}
+        <table aria-label="Rent payments after refunds">
+          <thead><tr><th scope="col">Rent paid</th><th scope="col">2026</th><th scope="col">2025</th></tr></thead>
+          <tbody>${detail('1 Jan – '+until,c=>c.rentPaid[period])}</tbody>
+        </table>
+        <div class="change-row">${changeLabel(now.costs.rentPaid[period],old.costs.rentPaid[period],cashAmount)} vs 2025</div>
+        <p>The Hub rents 439 m² across two floors. The payment totals above use the date money changed hands and include refunds. A payment can cover an earlier month.</p>
+        <a href="https://commonshub.brussels/expenses/rent">See the Hub’s monthly rent ↗</a>
+      </article>
+    </div>
+  </section>`
+}
+function chooseTopic(value){
+  topic=value
+  el('topic-hint').hidden=!topic
+  for(const side of euroSides)el(side).innerHTML=euroBoard(side)
+}
+function toggleBoard(side){
+  if(expanded.has(side))expanded.delete(side)
+  else expanded.add(side)
+  const before=el(side+'-more').getBoundingClientRect().top
+  el(side).innerHTML=euroBoard(side)
+  const next=el(side+'-more')
+  if(!expanded.has(side))scrollBy(0,next.getBoundingClientRect().top-before)
+  next.focus({preventScroll:true})
+}
+function topicLabels(tags){
+  return tags.map(t=>`<span class="hashtag" data-topic="${t}">#${t}</span>`).join('')
+}
+function euroBoard(side){
+  const source=now.rankings[side]
+  const title=side==='customers'?'Top customers':'Top vendors'
+  const limit=topic||expanded.has(side)?20:5
+  const previous=topic.startsWith('2025-')
+  const tag=previous?topic.slice(5):topic
+  const label='#'+tag+(previous?' (2025)':'')
   const rows=source.rows.map((r,i)=>{
-    const entries=data.map(y=>y.rankings[idx].rows[i])
-    return {r,entries,pair:entries.map(value)}
-  }).filter(e=>e.pair[year]>0)
-    .sort((a,b)=>b.pair[year]-a.pair[year]||a.r.name.localeCompare(b.r.name)).slice(0,shown)
-  const sum=rows.reduce((s,e)=>s+e.pair[year],0)
-  const coverage=token?(100*sum/summary.sum).toFixed(1):''
-  const unit=token?'wallets':side==='customers'?'customers':'vendors'
-  const title=titles[side]
-  const summaryText=token?`${summary.count} wallets · Top ${shown} account for ${coverage}%`:`${summary.count} ${unit} · Top ${shown} total ${money(sum)}`
+    const entries=[old.rankings[side].rows[i],r]
+    return {r,entries,pair:entries.map(x=>x?.paid??null),pos:source.rows.findIndex(t=>t.paid===r.paid)+1}
+  }).filter(({entries})=>!topic||entries[previous?0:1]?.topics?.includes(tag)).slice(0,limit)
+  if(!rows.length)return `<h3>${title}</h3><p class="empty-topic">No ${side} in the top 20 match ${label}.</p>`
+  const sum=rows.reduce((s,e)=>s+e.r.paid,0)
+  const summary=topic?`${rows.length} of the top 20 · ${label}`:`${source.stats[0].count} ${side} · Top ${rows.length} total ${cashAmount(sum)} in 2026`
   const max=Math.max(1,...rows.flatMap(row=>row.pair).map(n=>Math.abs(n||0)))
   function line(n,i){
     return `<span class="year-line year-${i}"><span>${2025+i}</span>
       <span class="measure" aria-hidden="true">${n>0?`<i style="width:${100*n/max}%"></i>`:''}</span>
-      <span class="figure">${n==null?'<span class="missing">No record</span>':money(n)}</span></span>`
+      <span class="figure">${n==null?'<span class="missing">No record</span>':cashAmount(n)}</span></span>`
   }
-  return `<h3>${title}</h3><div class="board-sub">${summaryText} in ${2025+year}</div>
-     ${rows.map(({r,entries,pair})=>{
-      const pos=1+rows.findIndex(entry=>entry.pair[year]===pair[year])
-      return `<details class="rank-row">
-        <summary>
-          <span class="rank-id"><span class="rank-n">${pos}</span><span class="rank-name${token&&!r.display?' wallet-code':''}">${escapeText(r.display||r.name)}</span><i aria-hidden="true" class="expand-sign"></i></span>
-          ${line(pair[1],1)}${line(pair[0],0)}
-          <span class="change-row">${changeLabel(pair[1],pair[0],money)}<span>${pair.includes(null)?'':'vs 2025'}</span></span>
-        </summary>
-        ${boardDetail(side,token,r,entries,option,money)}
-      </details>`
-     }).join('')}
-     <button id="${side}-more" aria-label="${expanded.has(side)?'Show top 5':'Show top 10'} · ${title}" class="more" onclick="toggleBoard('${side}','${group}')">${expanded.has(side)?'Show top 5':'Show top 10'}</button>`
+  const action=expanded.has(side)?'Show top 5':'Show top 20'
+  return `<h3>${title}</h3><div class="board-sub">${summary}</div>
+    ${rows.map(({r,entries,pair,pos})=>`<details class="rank-row">
+      <summary>
+        <span class="rank-id"><span class="rank-n">${pos}</span><span class="rank-name">${escapeText(r.name)}</span><i aria-hidden="true" class="expand-sign"></i></span>
+        <span class="topics">${topicLabels(r.topics)}</span>
+        ${line(pair[1],1)}${line(pair[0],0)}
+        ${entries[0]?.topics?`<span class="past-topics"><span>2025</span>${topicLabels(entries[0].topics)}</span>`:''}
+        <span class="change-row">${changeLabel(pair[1],pair[0],cashAmount)}<span>${pair.includes(null)?'':'vs 2025'}</span></span>
+      </summary>
+      ${euroDetail(side,entries)}
+    </details>`).join('')}
+    ${topic?'':`<button id="${side}-more" aria-label="${action} · ${title}" class="more" onclick="toggleBoard('${side}')">${action}</button>`}`
 }
-function boardDetail(side,token,r,entries,option,fmt){
-  const earn=side==='receivers',customer=side==='customers'
-  const pairs=token?[[earn?'Newly issued':'Burned',t=>fmt(t.direct)],[earn?'Transfers in':'Transfers out',t=>fmt(t.peer)],['Transactions',t=>t.n+(option?t.transfers:0)],['Active months',t=>option?t.months:t.active]]:
-    [[customer?'Received':'Paid',t=>fmt(t.paid)],...months.map((m,i)=>[m,t=>t.series[i]?fmt(t.series[i]):'—']).filter((_,i)=>entries.some(t=>t?.series[i]))]
-  const source=r.source==='nostr'?'Nostr profile':'Hub contributor profile'
-  const heading=token?(r.display?`${source} · ${escapeText(r.name)}`:'No verified public name for this wallet'):'Payments by bill month'
-  const footer=token?(!option&&entries.some(t=>t?.peer)?'Transfers are shown here for context and excluded from this ranking.':''):
-    [1,0].filter(i=>entries[i]?.categories.length).map(i=>`<div>${i+2025} · ${entries[i].categories.map(escapeText).join(' · ')}</div>`).join('')
+function euroDetail(side,entries){
+  const pairs=[[side==='customers'?'Received':'Paid',t=>cashAmount(t.paid)],...months.map((m,i)=>[m,t=>t.series[i]?cashAmount(t.series[i]):'—']).filter((_,i)=>entries.some(t=>t?.series[i]))]
+  const footer=[1,0].filter(i=>entries[i]?.categories.length).map(i=>`<div>${i+2025} · ${entries[i].categories.map(escapeText).join(' · ')}</div>`).join('')
   return `<div class="breakdown">
-    <b>${heading}</b>
+    <b>Payments by bill month</b>
     <table><thead><tr><th>Breakdown</th><th>2026</th><th>2025</th></tr></thead><tbody>${pairs.map(([label,get])=>`<tr><th scope="row">${label}</th>${[1,0].map(i=>'<td>'+(entries[i]?get(entries[i]):'—')+'</td>').join('')}</tr>`).join('')}</tbody></table>
     ${footer}</div>`
 }
 
+
 function economy(){
+  closePortrait()
   const cur=cash(now.funds[period]),prev=cash(old.funds[period])
   const lossSwitch=`<label class="loss-toggle">
     <input role="switch" id="lossSwitch" type="checkbox" aria-labelledby="lossLabel" aria-describedby="effect" ${withoutHack?'checked':''} onchange="changeLoss(this.checked)">
@@ -280,7 +463,7 @@ function economy(){
   }
   main.innerHTML=`<div class="section opening"><div><div class="label">The Commons Hub economy</div><h1>Yin <em>&amp;</em> yang</h1>
    <p>Someone takes a shift welcoming people. A group pays to hold a workshop. Both help keep the same doors open.</p>
-   <div class="jump"><button onclick="jumpTo('tokens')">CHT rankings</button><button onclick="jumpTo('euros')">Euro rankings</button><button onclick="jumpTo('monthly')">By month</button></div></div>${sign}</div>
+   <div class="jump"><button onclick="jumpTo('tokens')">CHT portraits</button><button onclick="jumpTo('euros')">Euro rankings</button><button onclick="jumpTo('costs')">Rent and taxes</button><button onclick="jumpTo('monthly')">By month</button></div></div>${sign}</div>
    <div class="row switch"><b>Compare the same dates in 2026 and 2025</b>
     <div class="row">${['nov','dec'].map((val,i)=>`<button aria-pressed="${val===period}" class="${val===period?'on':''}" onclick="period='${val}';monthFocus=${i+10};economy()">${i?'1 Jan – 13 Dec':'1 Jan – 30 Nov'}</button>`).join('')}</div>
    </div>
@@ -294,11 +477,12 @@ function economy(){
    </div>
    <section tabindex="-1" id="tokens" class="section rankings"></section>
    <section tabindex="-1" id="euros" class="section rankings"></section>
+   ${buildingCosts()}
    <section tabindex="-1" id="monthly" class="section"><h2>Month by month</h2><p>Choose a flow, then pick a month to compare both years.${period==='dec'?' December covers the first 13 days in each year.':''} ${withoutHack?'Euro outflows exclude the May 2026 loss.':'Euro outflows include the May 2026 loss.'}</p>
    <div class="row" id="moneyButtons"></div><div id="moneyChart"></div></section>
    <div class="jump"><a href="https://commonshub.brussels/economy">How the economy works</a><button onclick="scrollTo(0,0)">Back to totals</button></div>`
-  drawBoards('tokens')
-  drawBoards('euros')
+  renderPortraits()
+  drawEuros()
   changeMetric(metric)
 }
 
@@ -368,6 +552,7 @@ async function card(id,y=mode){
   }
 }
 function render(){
+  closePortrait()
   const pages={'#yearbook':year,'#rooms':space,'#communities':community,'#economy':economy}
   const hash=location.hash.split('/')[0]
   document.querySelectorAll('nav a').forEach(a=>{
@@ -384,7 +569,7 @@ function render(){
     if(withoutHack){metric='paid';monthFocus=4}
   }
   page()
-  if(page===economy&&['tokens','euros','monthly'].includes(anchor))jumpTo(anchor)
+  if(page===economy&&['tokens','transfers','euros','costs','monthly'].includes(anchor))jumpTo(anchor)
   else if(hash==='#rooms'&&location.hash.includes('/'))el('day').scrollIntoView({block:'center'})
   else scrollTo(0,0)
 }
