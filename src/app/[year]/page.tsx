@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { AnnualAccountsSection } from "@/components/annual-accounts";
 import { VatBox } from "@/components/vat-box";
+import { YEAR_IN_REVIEW, YearInReviewCard } from "@/components/year-in-review-card";
 import { readAnnualAccounts } from "@/lib/annual-accounts";
 import { YearlyReportClient } from "./yearly-report-client";
 import { resolveAlias } from "@/lib/member-pages";
@@ -33,7 +34,7 @@ export default async function YearPage({ params }: PageProps) {
     notFound();
   }
   return (
-    <YearlyReportClient>
+    <YearlyReportClient intro={YEAR_IN_REVIEW[year] ? <YearInReviewCard year={year} /> : undefined}>
       <div className="space-y-6">
         <VatBox year={Number(year)} />
         <AnnualAccountsSection fiscalYears={readAnnualAccounts(year)} />

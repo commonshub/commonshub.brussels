@@ -57,7 +57,14 @@ const nextConfig = {
       '/collectives/:path+',
       '/debt',
       '/finance/stripe',
+      // The year in review ranks customers and vendors by name.
+      '/2026/report',
+      '/2026/report/:path*',
     ].map((source) => ({ source, headers: noindex }));
+  },
+  // The 2026 year in review is a static page in public/2026/report/.
+  async rewrites() {
+    return [{ source: '/2026/report', destination: '/2026/report/index.html' }]
   },
   async redirects() {
     return [

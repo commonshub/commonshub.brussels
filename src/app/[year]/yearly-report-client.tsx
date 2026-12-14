@@ -117,8 +117,11 @@ function getAvatarUrl(avatar: string | null, userId: string): string {
   return `https://cdn.discordapp.com/avatars/${userId}/${avatar}.png?size=128`;
 }
 
-/** `children`: server-rendered sections shown at the end of the report, in the same container (e.g. the annual accounts). */
-export function YearlyReportClient({ children }: { children?: React.ReactNode }) {
+/**
+ * `children`: server-rendered sections shown at the end of the report, in the same container (e.g. the annual accounts).
+ * `intro`: shown right under the title (e.g. the invitation to the year in review).
+ */
+export function YearlyReportClient({ children, intro }: { children?: React.ReactNode; intro?: React.ReactNode }) {
   const params = useParams();
   const year = params?.year as string;
 
@@ -190,6 +193,7 @@ export function YearlyReportClient({ children }: { children?: React.ReactNode })
           backHref="/reports"
           backLabel="See all reports"
         />
+        {intro && <div className="container mx-auto px-4 pb-12">{intro}</div>}
         {children && <div className="container mx-auto px-4 pb-12">{children}</div>}
       </>
     );
@@ -220,6 +224,8 @@ export function YearlyReportClient({ children }: { children?: React.ReactNode })
           Year in review: community activity and financial overview
         </p>
       </div>
+
+      {intro}
 
       {/* Overview Cards */}
       <section>
