@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { CreditCard, Loader2 } from "lucide-react"
 
-import { DEFAULT_MONTHLY, MONTHLY_PRICES, PAYMENT_LINKS, TEN_YEARS_RANGE, YEARLY_PRICES } from "@/lib/membership-application"
+import { DEFAULT_MONTHLY, MONTHLY_PRICES, PAYMENT_LINKS, TEN_YEARS_PRICES, TEN_YEARS_RANGE, YEARLY_PRICES } from "@/lib/membership-application"
 import type { MemberPlan, PlanCandidate } from "@/lib/member-plan"
 import { AddEmailCard } from "./add-email"
 
@@ -258,12 +258,18 @@ function IsThisYours({ candidate, discordId }: { candidate: PlanCandidate; disco
  * webhook links the payment to them and it shows here at once.
  */
 function StartMembership({ discordId }: { discordId?: string }) {
-  const [interval, setPeriod] = useState<"month" | "year">("month")
+  const [interval, setPeriod] = useState<"month" | "year" | "decade">("month")
   const [monthly, setMonthly] = useState<number>(DEFAULT_MONTHLY)
   const [linking, setLinking] = useState(false)
-  const prices = interval === "month" ? MONTHLY_PRICES : YEARLY_PRICES
-  const chosen = interval === "month" ? monthly : monthly * 10
-  const href = interval === "month" ? `${PAYMENT_LINKS[`individual${monthly}` as "individual10" | "individual15" | "individual20"].url}${discordId ? `?client_reference_id=discord_${discordId}` : ""}` : `/membership/pay/${chosen}`
+  // The same three levels throughout: a year is ten months, ten years a hundred.
+  const prices = interval === "month" ? MONTHLY_PRICES : interval === "year" ? YEARLY_PRICES : TEN_YEARS_PRICES
+  const chosen = interval === "month" ? monthly : interval === "year" ? monthly * 10 : monthly * 100
+  const href =
+    interval === "month"
+      ? `${PAYMENT_LINKS[`individual${monthly}` as "individual10" | "individual15" | "individual20"].url}${discordId ? `?client_reference_id=discord_${discordId}` : ""}`
+      : interval === "year"
+        ? `/membership/pay/${chosen}`
+        : `/membership/ten-years?amount=${chosen}`
 
   return (
     <>
@@ -283,11 +289,12 @@ function StartMembership({ discordId }: { discordId?: string }) {
         </a>
       </p>
       {linking && <AddEmailCard variant="membership" />}
-      <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="How often you pay">
+      <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="How often you pay">
         {(
           [
             ["month", "Monthly, by card"],
             ["year", "Yearly, by transfer"],
+            ["decade", "10 years, once"],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -303,9 +310,10 @@ function StartMembership({ discordId }: { discordId?: string }) {
         ))}
       </div>
       <p className="mt-3 text-sm text-muted-foreground">
-        Pay what fits your income and situation.{interval === "year" ? " A year is ten months: two months free." : " You can change it anytime."}
+        Pay what fits your income and situation.
+        {interval === "year" ? " A year is ten months: two months free." : interval === "decade" ? " Ten years paid once, by card or transfer: no renewals." : " You can change it anytime."}
       </p>
-      <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label={interval === "month" ? "Monthly amount" : "Yearly amount"}>
+      <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label={interval === "month" ? "Monthly amount" : interval === "year" ? "Yearly amount" : "Amount for ten years"}>
         {prices.map((p, i) => {
           const m = MONTHLY_PRICES[i].amount
           return (
@@ -317,14 +325,14 @@ function StartMembership({ discordId }: { discordId?: string }) {
               onClick={() => setMonthly(m)}
               className={`rounded-xl border-2 px-2 py-2 text-center text-sm transition ${monthly === m ? "border-primary bg-primary/10 font-bold text-foreground" : "border-border text-muted-foreground hover:border-primary/60"}`}
             >
-              <span className="block text-base font-semibold text-foreground">€{p.amount}</span>
+              <span className="block text-base font-semibold text-foreground">€{p.amount.toLocaleString("en-GB")}</span>
               <span className="block text-xs">{p.label}</span>
             </button>
           )
         })}
       </div>
       <a href={href} className="mt-4 flex h-11 w-full items-center justify-center rounded-lg bg-primary px-5 font-semibold text-primary-foreground transition hover:bg-primary/90">
-        {interval === "month" ? `Pay €${chosen} a month by card` : `Pay €${chosen} for a year by transfer`}
+        {interval === "month" ? `Pay €${chosen} a month by card` : interval === "year" ? `Pay €${chosen} for a year by transfer` : `Pay €${chosen.toLocaleString("en-GB")} for ten years`}
       </a>
     </>
   )
