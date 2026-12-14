@@ -8,16 +8,16 @@ const euro = (n: number) => `€${n.toLocaleString("en-GB")}`
 type Kind = "loan" | "donation"
 
 const KINDS: { kind: Kind; label: string }[] = [
-  { kind: "loan", label: "Interest-free loan" },
   { kind: "donation", label: "Donation" },
+  { kind: "loan", label: "Interest-free loan" },
 ]
 
 /**
- * Lend or give, and how much (the three levels, the middle one to start
+ * Give or lend, and how much (the three levels, the middle one to start
  * with), then on to /pay with the amount and what it is for filled in.
  */
 export function BecomePatron({ tiers, initial = 5_000 }: { tiers: number[]; initial?: number }) {
-  const [kind, setKind] = useState<Kind>("loan")
+  const [kind, setKind] = useState<Kind>("donation")
   const [amount, setAmount] = useState(tiers.includes(initial) ? initial : tiers[0])
   const loan = kind === "loan"
   return (

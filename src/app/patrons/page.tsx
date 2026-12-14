@@ -10,10 +10,10 @@ export const revalidate = 86_400
 
 export const metadata: Metadata = {
   title: "Patrons | Commons Hub Brussels",
-  description: "The people and organisations whose interest-free loans and donations opened the Commons Hub Brussels in 2024, and how to become a patron.",
+  description: "The people and organisations whose donations and interest-free loans opened the Commons Hub Brussels in 2024, and how to become a patron.",
   openGraph: {
     title: "The patrons of the Commons Hub Brussels",
-    description: "The people and companies who lent the money that opened the Commons Hub in 2024, interest-free.",
+    description: "The people and companies who gave, or lent interest-free, the money that opened the Commons Hub in 2024.",
     images: ["/images/ogimage-default.jpg"],
   },
 }
@@ -75,13 +75,24 @@ export default async function PatronsPage() {
       <p className="text-sm font-semibold uppercase tracking-wider text-primary">Thank you</p>
       <h1 className="mt-1 text-4xl font-extrabold text-foreground sm:text-5xl">Our patrons</h1>
       <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-        This place is possible thanks to patrons that have put their money at the disposal of the community as <strong className="text-foreground">interest-free loans</strong>.
+        This place is possible thanks to patrons who have given money to the community as <strong className="text-foreground">donations</strong>, or put it at its disposal as{" "}
+        <strong className="text-foreground">interest-free loans</strong>.
       </p>
       <p className="mt-3 max-w-2xl text-lg text-muted-foreground">
-        If you have some money that you don&apos;t immediately need, please consider lending it for the community to help us continue this project.
+        Please consider giving to the community, or lending it money that you don&apos;t immediately need, to help us continue this project.
       </p>
 
-      <h2 className="mt-14 text-3xl font-extrabold text-foreground">Interest-free loans</h2>
+      <h2 className="mt-14 text-3xl font-extrabold text-foreground">Donations</h2>
+      <p className="mt-2 max-w-2xl text-muted-foreground">
+        {DONORS.length} organisations gave {formatEuro(donated)}: a gift to the community, with nothing owed in return.
+      </p>
+      <ul className={`mt-6 flex flex-wrap items-start justify-center border-t border-border pt-6 sm:justify-start ${TIERS[10_000].grid}`}>
+        {DONORS.map((d) => (
+          <Face key={d.name} patron={d} tier={tierOf(d.amount) ?? 2_000} note={formatEuro(d.amount)} />
+        ))}
+      </ul>
+
+      <h2 className="mt-16 text-3xl font-extrabold text-foreground">Interest-free loans</h2>
       <p className="mt-2 max-w-2xl text-muted-foreground">
         {patrons.length} people and companies lent {formatEuro(total)} to open the hub in 2024, each recorded in our{" "}
         <Link href="/debt" className="text-primary underline underline-offset-2">
@@ -105,19 +116,9 @@ export default async function PatronsPage() {
           </section>
         ))}
 
-      <h2 className="mt-16 text-3xl font-extrabold text-foreground">Donations</h2>
-      <p className="mt-2 max-w-2xl text-muted-foreground">
-        {DONORS.length} organisations gave {formatEuro(donated)}: a gift to the community, with nothing owed in return.
-      </p>
-      <ul className={`mt-6 flex flex-wrap items-start justify-center border-t border-border pt-6 sm:justify-start ${TIERS[10_000].grid}`}>
-        {DONORS.map((d) => (
-          <Face key={d.name} patron={d} tier={tierOf(d.amount) ?? 2_000} note={formatEuro(d.amount)} />
-        ))}
-      </ul>
-
       <section className="mt-16 rounded-2xl border border-primary bg-primary/5 p-6 sm:p-10">
         <h2 className="text-3xl font-extrabold text-foreground">Become a patron</h2>
-        <p className="mt-3 max-w-2xl text-lg text-muted-foreground">Help a place for the commons exist in the heart of Brussels: lend the community money, or give it.</p>
+        <p className="mt-3 max-w-2xl text-lg text-muted-foreground">Help a place for the commons exist in the heart of Brussels: give the community money, or lend it.</p>
         <BecomePatron tiers={[...tiers].reverse().map((t) => t.tier)} />
       </section>
     </div>
