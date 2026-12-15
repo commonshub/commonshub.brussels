@@ -6,8 +6,8 @@ export const YEAR_IN_REVIEW: Record<string, { stats: [string, string][] }> = {
   "2026": {
     stats: [
       ["2,251", "room-hours booked"],
-      ["65", "paying organisations"],
-      ["19", "renting in several months"],
+      ["59", "paying organisations"],
+      ["18", "renting in several months"],
     ],
   },
 };

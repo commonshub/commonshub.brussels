@@ -1,5 +1,6 @@
 const main=document.querySelector('main'),months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov'.split(' '),rooms={ostrom:'Ostrom',coworking:'Coworking',satoshi:'Satoshi',angel:'Angel',mushroom:'Mush Room',phonebooth:'Phonebooth'},[old,now]=data,photos=[8,5,0,1,3,4,2,10,12,16],caps=['October · A full house','December · Plant care','December · Gathering together','December · Cleaning up','December · After dark','December · In the kitchen','December · Outside the Hub','October · A conversation','October · Open coworking','June · Potted plants'],escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;'),keys=Object.keys,count=o=>o?keys(o[1]).length:0
-let pic=0,mode=1,filter='All',query='',current
+const communityFilters=['Multiple months','All','Both years','Only this year']
+let pic=0,mode=1,filter,query,current
 const badge='<svg class=badge viewBox="0 0 200 200"><polygon fill="#d6ed83" points="'+Array.from({length:40},(_,i)=>{let r=i%2?87:100;return [100+r*Math.sin(i*Math.PI/20),100+r*Math.cos(i*Math.PI/20)].join(',')}).join(' ')+'"/><text x="100" y="118" text-anchor="middle" font-size="54" font-weight="bold" letter-spacing="-3">2026</text></svg>'
 function album(){return '<button class="photo big" onclick="showPhoto(pic)"><img src="/2026/report/'+photos[pic]+'.webp" alt="'+caps[pic]+'"></button><button class="photo little" onclick="showPhoto((pic+1)%10)"><img src="/2026/report/'+photos[(pic+1)%10]+'.webp" alt="'+caps[(pic+1)%10]+'"></button>'+badge+'<div class=controls><button onclick="turn(-1)" aria-label="Previous photo">‹</button><button onclick="turn(1)">Next photo</button></div>'}
 function turn(n){pic=(pic+n+10)%10;document.querySelector('.album').innerHTML=album()}
@@ -24,8 +25,31 @@ function year(){
   praiseBook.bind()
   compare(now.m.indexOf(Math.max(...now.m)))
 }
-function community(){main.innerHTML='<div class=section>'+intro+'<h1 style="font-size:clamp(50px,7vw,100px)">Who shared <em>the space?</em></h1><p>'+common+' organisations paid for rooms in both years. Explore their rentals and download a year card. Hosts can differ from payers, and groups using space for free are missing here.</p></div>'+stats(true)+'<div class=section><div class=row><input type=search placeholder="Find an organisation" aria-label="Find an organisation" oninput="query=this.value;list()"><div class=row id=years></div></div><div class=row style="margin:18px 0" id=filters></div><p id=result></p><div class=people id=people></div></div>';query='';list()}
-function list(){years.innerHTML=[1,0].map(y=>'<button class="'+(mode===y?'on':'')+'" onclick="mode='+y+';list()">'+(2025+y)+'</button>').join('');filters.innerHTML=['All','Multiple months','Both years','Only this year'].map(f=>'<button class="'+(filter===f?'on':'')+'" onclick="filter=this.textContent;list()">'+f+'</button>').join('');let o=data[mode].o,ids=keys(o).filter(id=>o[id][0].toLowerCase().includes(query.toLowerCase())&&({'All':true,'Multiple months':count(o[id])>1,'Both years':!!data[1-mode].o[id],'Only this year':!data[1-mode].o[id]})[filter]).sort((a,b)=>count(o[b])-count(o[a])||o[a][0].localeCompare(o[b][0]));result.textContent=ids.length+' organisations · Each orange dot marks the bill month of a room rental with a confirmed payment.';people.innerHTML=ids.map(id=>'<button onclick="card(\''+id+'\')"><b>'+escapeText(o[id][0])+'</b><div><div class=dots>'+months.map((m,i)=>'<i title="'+m+'" class="'+(o[id][1][String(i+1).padStart(2,0)]?'active':'')+'"></i>').join('')+'</div><small>'+count(o[id])+' mo · '+(data[1-mode].o[id]?'Both years':2025+mode)+'</small></div></button>').join('')||'Try a shorter name or another filter.'}
+function community(){
+  mode=1
+  filter=communityFilters[0]
+  query=''
+  main.innerHTML='<div class=section>'+intro+'<h1 style="font-size:clamp(50px,7vw,100px)">Who shared <em>the space?</em></h1><p>'+common+' organisations paid for rooms in both years. Explore their rentals and download a year card. Hosts can differ from payers, and groups using space for free are missing here.</p></div>'+stats(true)+'<div class=section><div class=row><input type=search placeholder="Find an organisation" aria-label="Find an organisation" oninput="query=this.value;renderOrganisations()"><div class=row id=years></div></div><div class=row style="margin:18px 0" id=filters></div><p id=result></p><div class=people id=people></div></div>'
+  renderOrganisations()
+}
+function renderOrganisations(){
+  years.innerHTML=[1,0].map(y=>`<button class="${mode===y?'on':''}" aria-pressed="${mode===y}" onclick="mode=${y};renderOrganisations()">${2025+y}</button>`).join('')
+  filters.innerHTML=communityFilters.map(f=>`<button class="${filter===f?'on':''}" aria-pressed="${filter===f}" onclick="filter=this.textContent;renderOrganisations()">${f}</button>`).join('')
+  const o=data[mode].o,other=data[1-mode].o,search=query.trim().toLowerCase()
+  const ids=keys(o).filter(id=>{
+    if(!o[id][0].toLowerCase().includes(search))return false
+    if(filter==='Multiple months')return count(o[id])>1
+    if(filter==='Both years')return !!other[id]
+    if(filter==='Only this year')return !other[id]
+    return true
+  }).sort((a,b)=>count(o[b])-count(o[a])||o[a][0].localeCompare(o[b][0]))
+  result.textContent=`${ids.length} ${ids.length===1?'organisation':'organisations'} · Each orange dot marks the bill month of a room rental with a confirmed payment.`
+  people.innerHTML=ids.map(id=>{
+    const [name,rentals]=o[id]
+    const dots=months.map((m,i)=>`<i title="${m}" class="${rentals[String(i+1).padStart(2,0)]?'active':''}"></i>`).join('')
+    return `<button onclick="card('${id}')"><b>${escapeText(name)}</b><div><div class="dots">${dots}</div><small>${count(o[id])} mo · ${other[id]?'Both years':2025+mode}</small></div></button>`
+  }).join('')||'Try a shorter name or another filter.'
+}
 
 const el=id=>document.getElementById(id)
 const num=n=>n.toLocaleString('en-GB',{maximumFractionDigits:3})
@@ -119,9 +143,11 @@ function bars(a,b,fmt=num){
   }).join('')+'</div><div class="note" id="detail" aria-live="polite"></div>'
 }
 function graph(){
-  const busy=now.m.indexOf(Math.max(...now.m))
+  const peak=Math.max(...now.m)
+  const busiest=months.flatMap((m,i)=>now.m[i]===peak?[new Date(2026,i,1).toLocaleString('en',{month:'long'})]:[])
+  const labels=new Intl.ListFormat('en').format(busiest)
   return `<div class="section"><h2>Who came back?</h2>
-  <p>${common} organisations paid for rooms in both years. ${months[busy]} had the most paying organisations in 2026, with ${now.m[busy]} compared with ${old.m[busy]} a year earlier.</p>
+  <p>${common} organisations paid for rooms in both years. ${labels} had the most paying organisations in 2026, with ${peak}${busiest.length>1?' each':''}.</p>
   <h4>Paying organisations by rental bill month</h4>${bars(old.m,now.m)}</div>`
 }
 function compare(i){
