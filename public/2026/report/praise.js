@@ -65,7 +65,7 @@ const praiseBook=(()=>{
         <p class="p-hint">Pick a portrait to follow a thank-you.</p>
       </div>
       <div class="p-picture" id="p-archive" hidden></div>
-      <div class="p-source" id="p-channel-source">January to June in public posts · #praise network from 22 July to 11 December
+      <div class="p-source" id="p-channel-source">
         <a href="https://commonshub.brussels/contributions/screen/1">See the Hub’s live screen</a>
       </div>
       <div class="p-source" id="p-archive-source" hidden>January to June · Newsletters and public posts
@@ -159,7 +159,8 @@ function nextYear(){
       <span>opensourcevillage.org</span>
     </a>
     <div class="vision-closing">
-      <p>We’d also love to <strong>teach more</strong> and share what we’ve learned. This year, a few of us from the Hub spent a week exploring the commons, sustainability and AI with a group of Italian teachers. It was a joy to teach together. More of that in 2027!</p>
+      <p>We also would love to start <strong>teaching more</strong>. Share our experience.</p>
+      <p>It was wonderful to bring together a couple of people from the community to teach this group of Italian teachers over the course of a week about the commons, sustainability and AI. More of that.</p>
       <a class="vision-invite" href="mailto:hello@commonshub.brussels?subject=Teaching%20and%20learning%20at%20the%20Hub%20in%202027">What would you like to teach or learn?</a>
       <p>And as always, more community events and more circles to keep weaving relationships and building our collective resilience.</p>
       <p class="vision-motto">“Community is immunity.”</p>
