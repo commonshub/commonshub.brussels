@@ -14,8 +14,7 @@ import { readAllAnnualAccounts } from "@/lib/annual-accounts";
 import { loadFinanceOutlook } from "@/lib/finance-outlook";
 import { FinanceOutlookSection } from "./outlook";
 import { ProjectAccountsSection } from "./project-accounts";
-import { readAllMonths, summarizeCollectives } from "@/lib/collectives";
-import { reconcileProjectAccounts } from "@/lib/project-accounts";
+import { loadProjectAccounts } from "@/lib/project-accounts";
 
 // Data is read from local files at request time; never statically cached.
 export const dynamic = "force-dynamic";
@@ -40,10 +39,7 @@ export default async function FinanceOverviewPage() {
 
   // Split the exact total (not the rounded one) between the Hub and the
   // projects it hosts. The figures are the same in every tier.
-  const projectAccounts = reconcileProjectAccounts(
-    accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0),
-    summarizeCollectives(readAllMonths("public").flatMap((m) => m.transactions))
-  );
+  const projectAccounts = loadProjectAccounts(accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0));
 
   return (
     <div className="min-h-screen bg-background">

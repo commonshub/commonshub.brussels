@@ -128,7 +128,7 @@ ${table(
   ]
 )}
 
-A project's balance is everything tagged with it minus what it spent, since the beginning; negative means the Hub is fronting it. The Hub's share is what is left of the total across the active accounts. Transactions tagged Commons Hub net to ${eur(hub.taggedNet)}${Math.abs(gap) >= 0.01 ? `; the ${eur(gap)} difference is money the tags do not explain (opening balances, untagged transactions)` : ""}.
+A project's balance is everything tagged with it minus what it spent, since the beginning; negative means the Hub is fronting it. The Hub's share is what is left of the total across the active accounts. Transactions tagged Commons Hub net to ${eur(hub.taggedNet)}${Math.abs(gap) >= 0.01 ? `; the ${gap > 0 ? "+" : "−"}${eur(Math.abs(gap))} difference is money the tags do not explain (opening balances, untagged transactions)` : ""}.
 `;
 }
 

@@ -13,7 +13,7 @@
  */
 
 import { getFinancialsOverview } from "./financials";
-import { readAllMonths, summarizeCollectives, type CollectiveSummary } from "./collectives";
+import { loadCollectiveSummaries, type CollectiveSummary } from "./collectives";
 import { collectiveLabel } from "./reports";
 
 export const HOST_KEY = "commonshub";
@@ -66,11 +66,13 @@ export function reconcileProjectAccounts(total: number, summaries: CollectiveSum
   };
 }
 
-/** The reconciliation from the dataset: live account balances and the public tier's tags. */
-export function loadProjectAccounts(): ProjectAccounts {
-  const { accounts } = getFinancialsOverview();
-  const total = accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0);
-  // The figures are the same in every tier; only the rows behind them differ.
-  const transactions = readAllMonths("public").flatMap((m) => m.transactions);
-  return reconcileProjectAccounts(total, summarizeCollectives(transactions));
+/**
+ * The reconciliation from the dataset: the active accounts' live balances
+ * (pass `total` when the caller has summed them already) and the public
+ * tier's tags. The figures are the same in every tier; only the rows behind
+ * them differ.
+ */
+export function loadProjectAccounts(total?: number): ProjectAccounts {
+  const sum = total ?? getFinancialsOverview().accounts.reduce((s, acc) => s + (acc.balance ?? 0), 0);
+  return reconcileProjectAccounts(sum, loadCollectiveSummaries("public"));
 }
