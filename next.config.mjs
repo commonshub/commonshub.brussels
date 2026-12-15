@@ -60,6 +60,8 @@ const nextConfig = {
       // The year in review ranks customers and vendors by name.
       '/2026/report',
       '/2026/report/:path*',
+      // Updates to members are for members only.
+      '/members/updates/:path*',
     ].map((source) => ({ source, headers: noindex }));
   },
   // The 2026 year in review is a static page in public/2026/report/.
