@@ -15,7 +15,10 @@
  *   archived since (the old savings account, emptied by the May 2026 hack)
  *   count until the day they were archived: that is where most income
  *   landed before. What the books call exceptional (the hack itself) is
- *   not spending: it is shown apart and kept out of the averages.
+ *   not spending: it is shown apart and kept out of the averages. Loans
+ *   (category "loan") are neither income nor spending: money borrowed comes
+ *   back out as a repayment. They are shown apart too, and what we still owe
+ *   lenders comes from the debt ledger (/debt).
  * - Runway: cash left after the unpaid bills and taxes, divided by the net burn
  *   (spending minus income). With no net burn there is no end in sight.
  */
@@ -35,6 +38,8 @@ export interface MonthFlow {
   spending: number
   /** One-off losses the books tag "exceptional" (the May 2026 hack), kept out of spending. */
   exceptional?: number
+  /** Loans received minus loans repaid (category "loan"), kept out of income and spending. */
+  loans?: number
 }
 
 export interface FixedCost {
@@ -75,6 +80,8 @@ export interface FinanceOutlook {
   runwayMonths: number | null
   /** Months of fixed costs the cash left after the unpaid bills covers, with no income at all. */
   fixedCostsCovered: number
+  /** What we owe lenders, from the debt ledger; null when it could not be read. */
+  owed: { amount: number; lenders: number; stale: boolean } | null
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -97,15 +104,24 @@ export function monthFlow(month: string, txs: Transaction[], accounts: Map<strin
   let income = 0
   let spending = 0
   let exceptional = 0
+  let loans = 0
   for (const tx of txs) {
     const until = accounts.get(tx.accountSlug)
     if (until === undefined || tx.timestamp > until || !isHubFlow(tx)) continue
     const amount = tx.normalizedAmount ?? tx.amount ?? 0
-    if (amount < 0 && (tx.metadata as { category?: string } | undefined)?.category === "exceptional") exceptional -= amount
+    const category = (tx.metadata as { category?: string } | undefined)?.category
+    if (category === "loan") loans += amount
+    else if (amount < 0 && category === "exceptional") exceptional -= amount
     else if (amount >= 0) income += amount
     else spending -= amount
   }
-  return { month, income: round2(income), spending: round2(spending), ...(exceptional ? { exceptional: round2(exceptional) } : {}) }
+  return {
+    month,
+    income: round2(income),
+    spending: round2(spending),
+    ...(exceptional ? { exceptional: round2(exceptional) } : {}),
+    ...(round2(loans) ? { loans: round2(loans) } : {}),
+  }
 }
 
 /** Every configured account by the names transactions use (slug, Stripe account id), with when it stopped counting. */
@@ -145,6 +161,8 @@ export function computeOutlook(input: {
   /** Oldest first; the last one is the current, partial month. */
   months: MonthFlow[]
   window?: number
+  /** The debt ledger's totals, when it could be read. */
+  debt?: { outstanding: number; lenders: number; stale?: boolean } | null
 }): FinanceOutlook {
   const window = input.window ?? 6
   const complete = input.months.slice(0, -1)
@@ -192,11 +210,16 @@ export function computeOutlook(input: {
     netBurn,
     runwayMonths: netBurn > 0 ? Math.max(0, Math.round((afterBills / netBurn) * 10) / 10) : null,
     fixedCostsCovered: fixedMonthly > 0 ? Math.max(0, Math.round((afterBills / fixedMonthly) * 10) / 10) : 0,
+    owed: input.debt ? { amount: round2(input.debt.outstanding), lenders: input.debt.lenders, stale: Boolean(input.debt.stale) } : null,
   }
 }
 
-/** Reads the dataset: the last 12 complete months of transactions, the unpaid bills and taxes, and the fixed costs. */
-export function loadFinanceOutlook(cash: number, now: Date = new Date()): FinanceOutlook {
+/**
+ * Reads the dataset: the last 12 complete months of transactions, the unpaid
+ * bills and taxes, and the fixed costs. `debt` is the debt ledger's totals
+ * (read by the caller: it comes from a sheet, asynchronously).
+ */
+export function loadFinanceOutlook(cash: number, now: Date = new Date(), debt: { outstanding: number; lenders: number; stale?: boolean } | null = null): FinanceOutlook {
   const accounts = accountWindows(settings.finance.accounts as Array<{ slug: string; accountId?: string; archivedAt?: string | null }>)
   const months = outlookMonths(now, 12).map((month) => {
     const [y, m] = month.split("-")
@@ -210,5 +233,6 @@ export function loadFinanceOutlook(cash: number, now: Date = new Date()): Financ
     taxes: openPending(PENDING_TAXES, loadTaxPayments(), TAX_RULES, now.toLocaleDateString("en-CA", { timeZone: "Europe/Brussels" })),
     fixedCosts: fixedCostsOf(expenses.recurring),
     months,
+    debt,
   })
 }

@@ -15,6 +15,7 @@ import { loadFinanceOutlook } from "@/lib/finance-outlook";
 import { FinanceOutlookSection } from "./outlook";
 import { ProjectAccountsSection } from "./project-accounts";
 import { loadProjectAccounts } from "@/lib/project-accounts";
+import { loadDebtLedger } from "@/lib/debt";
 
 // Data is read from local files at request time; never statically cached.
 export const dynamic = "force-dynamic";
@@ -35,7 +36,14 @@ export default async function FinanceOverviewPage() {
   const totalBalance = Math.round(
     accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0)
   );
-  const outlook = loadFinanceOutlook(totalBalance);
+  // What we owe lenders, from the debt ledger (a sheet, read at most once a
+  // day). Without it the page still renders, just without that line.
+  const ledger = await loadDebtLedger().catch(() => null);
+  const outlook = loadFinanceOutlook(
+    totalBalance,
+    new Date(),
+    ledger ? { outstanding: ledger.totals.outstanding, lenders: ledger.totals.holders, stale: ledger.stale } : null
+  );
 
   // Split the exact total (not the rounded one) between the Hub and the
   // projects it hosts. The figures are the same in every tier.

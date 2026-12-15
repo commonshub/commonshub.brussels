@@ -63,6 +63,7 @@ function FlowChart({ outlook }: { outlook: FinanceOutlook }) {
                 <div>Spending {eur(m.spending)}</div>
                 <div>{m.income - m.spending >= 0 ? "+" : "−"}{eur(Math.abs(m.income - m.spending))}</div>
                 {m.exceptional ? <div>Left out: {eur(m.exceptional)} exceptional loss</div> : null}
+                {m.loans ? <div>Left out: {eur(Math.abs(m.loans))} {m.loans > 0 ? "borrowed" : "of loans repaid"}</div> : null}
               </div>
             </div>
           ))}
@@ -116,6 +117,9 @@ export function FinanceOutlookSection({ outlook }: { outlook: FinanceOutlook }) 
   const monthlyCosts = o.fixedCosts.filter((c) => !c.annual)
   const yearlyCosts = o.fixedCosts.filter((c) => c.annual)
   const exceptional = o.months.filter((m) => m.exceptional)
+  const loans = o.months.filter((m) => m.loans)
+  const loanText = (m: { month: string; loans?: number }) =>
+    `${eur(Math.abs(m.loans!))} ${m.loans! > 0 ? "borrowed" : "repaid"} in ${monthName(m.month, "long")}`
 
   return (
     <section className="space-y-6" aria-labelledby="where-we-stand">
@@ -129,6 +133,18 @@ export function FinanceOutlookSection({ outlook }: { outlook: FinanceOutlook }) 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Tile icon={Wallet} label="In the accounts now" value={eur(o.cash)}>
           <p>Bank, Stripe and on-chain accounts together (see each one below).</p>
+          {loans.some((m) => m.loans! > 0) && (
+            <p>Includes loans: {loans.filter((m) => m.loans! > 0).map(loanText).join(", ")}.</p>
+          )}
+          {o.owed && o.owed.amount > 0 && (
+            <p>
+              We owe {eur(o.owed.amount)} to {o.owed.lenders} {o.owed.lenders === 1 ? "lender" : "lenders"} (
+              <Link href="/debt" className="underline underline-offset-2">
+                the debt ledger
+              </Link>
+              {o.owed.stale ? ", last known figure" : ""}).
+            </p>
+          )}
         </Tile>
 
         <Tile icon={CalendarClock} label="Still to pay" value={o.unpaidBills || o.unpaidTaxes.amount > 0 ? eur(o.stillToPay) : "–"}>
@@ -193,6 +209,9 @@ export function FinanceOutlookSection({ outlook }: { outlook: FinanceOutlook }) 
           of the projects we host.{" "}
           {exceptional.length > 0
             ? `${exceptional.map((m) => `${eur(m.exceptional!)} lost in ${monthName(m.month, "long")}`).join(", ")} (the books call it exceptional: the hack of the old savings account) is left out too. `
+            : ""}
+          {loans.length > 0
+            ? `Loans are not income, and paying them back is not spending: ${loans.map(loanText).join(", ")} is left out. `
             : ""}
           {monthName(o.months[o.months.length - 1].month, "long")} is still running.
         </p>
