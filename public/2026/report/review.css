@@ -2,13 +2,7 @@
 button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #00685d;outline-offset:3px}
 h4{font-size:20px;letter-spacing:-.03em;margin:28px 0 15px}
 button.on,.on{background:#001309;color:#fff}
-.moments,.funds{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:26px 0}
-.moments a{display:flex;flex-direction:column;justify-content:space-between;padding:22px;border-radius:12px;background:#efe2d8;min-height:208px;transition:transform .2s;text-decoration:none}
-.moments a:hover{transform:rotate(-2deg)}
-.moments a:nth-child(2){background:#d6ed83}
-.moments a:nth-child(3){background:#c8bafa}
-.moments a:nth-child(4){background:#ffbf35}
-.moments b{font-size:clamp(20px,2.1vw,30px);letter-spacing:-.05em;line-height:1.04;display:block;margin:20px 0;overflow-wrap:anywhere}
+.funds{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:26px 0}
 .legend,.compare{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .legend b:before{content:'';display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--b);margin-right:6px}
 .legend b+b:before{background:var(--o)}
@@ -67,13 +61,11 @@ dialog{border-radius:16px;max-height:94dvh}
 .save{padding:10px 17px;border-radius:24px;text-decoration:none}
 .save:hover{background:#00685d}
 @media(min-width:761px) and (max-width:980px){
-  header{justify-content:center}nav{gap:4px}.moments{grid-template-columns:1fr 1fr}.stats article{padding-left:6%}
+  header{justify-content:center}nav{gap:4px}.stats article{padding-left:6%}
 }
 @media(max-width:760px){
   nav{justify-content:space-between;flex-wrap:nowrap;width:min(100%,420px)}
   nav a{padding:10px clamp(4px,1.8vw,9px);font-size:clamp(12px,3.4vw,14px)}
-  .moments{grid-template-columns:1fr 1fr;gap:8px}.moments a{padding:15px;min-height:175px}
-  .moments b{font-size:21px}
   .panel h3{font-size:28px}.rooms{gap:18px}.rooms button{padding:10px 12px}
   .heat{gap:2px}.heat button{height:20px;border-radius:2px}
   .track,.times{grid-template-columns:72px auto 75px;font-size:12px;gap:6px}
