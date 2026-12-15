@@ -547,14 +547,14 @@
         "level": "local",
         "label": "Office tax",
         "localName": "taxe sur les bureaux",
-        "match": "office space tax|office tax|taxe (sur les )?bureaux|taxe communale"
+        "match": "office space tax|office tax|taxes? (sur les )?bureaux|taxes? communales?"
       },
       {
         "kind": "non-residential-tax",
         "level": "regional",
         "label": "Non-residential surfaces tax",
         "localName": "taxe régionale sur les surfaces non résidentielles",
-        "match": "non[- ]r[eé]sid|surfaces? non|taxe r[eé]gionale"
+        "match": "non[- ]r[eé]sid|surfaces? non|taxes? r[eé]gionales?"
       },
       {
         "kind": "vat",

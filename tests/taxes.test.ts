@@ -43,6 +43,15 @@ describe("tax payments", () => {
     expect(payments[3].taxYear).toBe(2025)
   })
 
+  test("the office tax reimbursed to XL Collective in EURe, singular or plural", () => {
+    // Monerium memos on the Gnosis checking account, September and November 2026.
+    const sept = classifyTaxPayment(tx("x1", "2026-09-30T10:00:00Z", -12603.84, "Taxe communale 2025 CHB", "taxes"), RULES)!
+    const nov = classifyTaxPayment(tx("x2", "2026-11-30T10:00:00Z", -12917.78, "Reimbursement Taxes Communales 2026 CHB"), RULES)!
+    expect([sept.kind, sept.taxYear, sept.amount]).toEqual(["office-tax", 2025, 12603.84])
+    expect([nov.kind, nov.taxYear, nov.amount]).toEqual(["office-tax", 2026, 12917.78])
+    expect(openPending(TAXES.pending, [sept, nov], RULES, "2026-12-15").filter((b) => b.kind === "office-tax")).toEqual([])
+  })
+
   test("Stripe's tax-service fee and ordinary payments are not taxes", () => {
     expect(classifyTaxPayment(tx("s", "2024-08-05T10:00:00Z", -0.05, "Automatic Taxes (2024-08-05): Automatic tax", "stripe_fee"), RULES)).toBeNull()
     expect(classifyTaxPayment(tx("r", "2026-08-01T10:00:00Z", -6546.76, "Rent August 2026"), RULES)).toBeNull()
