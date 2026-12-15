@@ -59,6 +59,36 @@ describe("monthFlow", () => {
   })
 })
 
+describe("loans", () => {
+  test("money borrowed or paid back is neither income nor spending", () => {
+    const accounts = accountWindows([{ slug: "checking" }])
+    const flow = monthFlow(
+      "2026-12",
+      [
+        tx({ normalizedAmount: 10000, metadata: { category: "loan", collective: "commonshub" } }),
+        tx({ normalizedAmount: 10000, metadata: { category: "loan" } }),
+        tx({ normalizedAmount: -500, type: "BURN", metadata: { category: "loan" } }),
+        tx({ normalizedAmount: 250 }),
+        tx({ normalizedAmount: -80, type: "BURN" }),
+      ],
+      accounts,
+    )
+    expect(flow).toEqual({ month: "2026-12", income: 250, spending: 80, loans: 19500 })
+  })
+
+  test("a month of loans leaves the averages alone; what we owe comes from the ledger", () => {
+    const months = [
+      { month: "2026-10", income: 5000, spending: 7000 },
+      { month: "2026-11", income: 5000, spending: 7000, loans: 20000 },
+      { month: "2026-12", income: 0, spending: 0 },
+    ]
+    const o = computeOutlook({ cash: 30000, unpaid: [], fixedCosts: fixed, months, window: 2, debt: { outstanding: 83419.15, lenders: 41 } })
+    expect([o.avgIncome, o.avgSpending, o.netBurn]).toEqual([5000, 7000, 2000])
+    expect(o.owed).toEqual({ amount: 83419.15, lenders: 41, stale: false })
+    expect(computeOutlook({ cash: 0, unpaid: [], fixedCosts: fixed, months }).owed).toBeNull()
+  })
+})
+
 describe("outlookMonths", () => {
   test("the past months oldest first, then the current one", () => {
     expect(outlookMonths(new Date("2026-02-10T00:00:00Z"), 3)).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"])
