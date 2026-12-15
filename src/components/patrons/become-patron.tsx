@@ -12,14 +12,19 @@ const KINDS: { kind: Kind; label: string }[] = [
   { kind: "loan", label: "Interest-free loan" },
 ]
 
+/** The smallest donation offered here; loans start at the lowest patron tier. */
+export const MIN_DONATION = 1_000
+
 /**
- * Give or lend, and how much (the three levels, the middle one to start
- * with), then on to /pay with the amount and what it is for filled in.
+ * Give or lend, and how much (the patron levels, plus €1,000 for a donation;
+ * €5,000 to start with), then on to /pay with the amount and what it is for filled in.
  */
 export function BecomePatron({ tiers, initial = 5_000 }: { tiers: number[]; initial?: number }) {
   const [kind, setKind] = useState<Kind>("donation")
   const [amount, setAmount] = useState(tiers.includes(initial) ? initial : tiers[0])
   const loan = kind === "loan"
+  const amounts = loan ? tiers : [MIN_DONATION, ...tiers.filter((t) => t > MIN_DONATION)]
+  const chosen = amounts.includes(amount) ? amount : amounts[0]
   return (
     <>
       <div role="radiogroup" aria-label="A loan or a donation?" className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:inline-grid">
@@ -59,9 +64,9 @@ export function BecomePatron({ tiers, initial = 5_000 }: { tiers: number[]; init
         </p>
       )}
 
-      <div role="radiogroup" aria-label={loan ? "How much do you want to lend?" : "How much do you want to give?"} className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
-        {tiers.map((tier) => {
-          const on = tier === amount
+      <div role="radiogroup" aria-label={loan ? "How much do you want to lend?" : "How much do you want to give?"} className={`mt-6 grid gap-2 sm:gap-3 ${amounts.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+        {amounts.map((tier) => {
+          const on = tier === chosen
           return (
             <button
               key={tier}
@@ -77,10 +82,10 @@ export function BecomePatron({ tiers, initial = 5_000 }: { tiers: number[]; init
         })}
       </div>
       <Link
-        href={`/pay?amount=${amount}&description=${loan ? "patronage" : "donation"}`}
+        href={`/pay?amount=${chosen}&description=${loan ? "patronage" : "donation"}`}
         className="mt-6 inline-flex min-h-14 items-center justify-center rounded-xl bg-primary px-8 py-3 text-center text-lg font-bold text-primary-foreground hover:opacity-90"
       >
-        {loan ? `Lend ${euro(amount)} and become a patron` : `Give ${euro(amount)} and become a patron`}
+        {loan ? `Lend ${euro(chosen)} and become a patron` : `Give ${euro(chosen)} and become a patron`}
       </Link>
       <p className="mt-4 text-sm text-muted-foreground">
         By bank transfer; the next page has the details.{" "}
