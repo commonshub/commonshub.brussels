@@ -58,12 +58,57 @@ const events=[
  ['03-08','ostrom','SheBuilds hackathon'],
  ['07-31','coworking','Open Community Potluck Lunch'],
  ['08-20','mushroom','PyLadies Brussels'],
- ['11-30','ostrom','Brussels AGI Collective']
+ ['08-26','ostrom','Innerpreneurs Summer Gathering'],
+ ['11-30','ostrom','Brussels AGI Collective · Europe’s Role in a Transforming AI World']
 ]
+// The marks lead to the hosts. Links in the text lead to a specific gathering or project.
+const hostMarks={
+  citizen:['Citizenfund','citizenfund.svg','https://citizenfund.coop/'],
+  steward:['Steward-owned','steward-owned.png','https://www.steward-owned.be/'],
+  inner:['Innerpreneurs','innerpreneurs.webp','https://www.innerpreneurs.org/en'],
+  ted:['TEDxBrussels','tedxbrussels.svg','https://en.tedxbrussels.com/'],
+  films:['Imaginaire Politique','imaginaire-politique.png','https://www.youtube.com/@Imaginairepolitique'],
+  money:['Monetary Diversity','monetary-diversity.png','https://www.monetarydiversity.org/'],
+  wolves:['Weaving Wolves','weaving-wolves.png','https://www.weavingwolves.earth/'],
+  agi:['Brussels AGI Collective','brussels-agi.svg','https://agicollective.eu/'],
+  school:['The School for Moral Ambition','school-for-moral-ambition.png','https://www.moralambition.org/']
+}
+function hostArt(...ids){
+  return `<div class="host-art">${ids.map(id=>{
+    const [name,file,url]=hostMarks[id]
+    return `<a class="host-mark host-${id}" href="${url}" title="${name}"><img src="/2026/report/hosts/${file}" alt="${name}"></a>`
+  }).join('')}</div>`
+}
 function story(){
-  return `<div class="section"><h2>One address, many hosts</h2><p>From a hackathon for International Women’s Day to a shared Friday lunch, here are four public events from the room calendars. Pick one to see its day.</p>
-    <div class="moments">${events.map(([d,k,t])=>`<a href="#rooms/${k}/${d}"><small>${dayName(d)} ↗</small><b>${t}</b>${rooms[k]}</a>`).join('')}</div>
-    <div class="row"><a href="#communities">Meet the organisations →</a><a href="#economy">Explore yin &amp; yang →</a></div></div>`
+  return `<section class="section hosts" id="hosts" tabindex="-1" aria-labelledby="hosts-title">
+    <h2 id="hosts-title">One address, many hosts</h2>
+    <article class="host-story">
+      <div class="host-copy">
+        <h3>Putting the mission first</h3>
+        <p>At a <a href="https://www.eventbrite.be/e/soiree-du-citizenfund-tickets-2002932920282">Citizenfund evening</a>, members met the people behind three local projects and could vote on which to back. Together, they invest their savings in cooperatives and businesses with a social mission.</p>
+        <p><a href="https://www.steward-owned.be/events/legal-dec26">Steward-owned</a> ran workshops on protecting a company’s purpose when it changes hands. At the <a href="https://www.innerpreneurs.org/en/summer-gathering-2026">Innerpreneurs summer gathering</a> in <a href="#rooms/ostrom/08-26">Ostrom</a>, a banker and two founders shared how they put mission before profit.</p>
+      </div>
+      ${hostArt('citizen','steward','inner')}
+    </article>
+    <article class="host-story">
+      <div class="host-copy">
+        <h3>Behind the scenes</h3>
+        <p>Before they stepped on stage, <a href="https://www.linkedin.com/company/tedxbrussels/posts/?feedView=all">TEDxBrussels speakers</a> rehearsed their talks in our rooms. The organisers planned the event here, too.</p>
+        <p>We also welcomed two groups of storytellers. <a href="https://growfunding.be/fr/projects/imaginairepolitique">Imaginaire Politique</a> makes short films about how we can shape democracy between elections. <a href="https://www.monetarydiversity.org/modi-ii">Monetary Diversity</a> explores what happens when communities create their own currencies.</p>
+      </div>
+      ${hostArt('ted','films','money')}
+    </article>
+    <article class="host-story">
+      <div class="host-copy">
+        <h3>Questions we took home</h3>
+        <p>Can you trust a chatbot that sounds like a friend? <a href="https://luma.com/commons-73bq">Weaving Wolves</a> invited Mieke De Ketelaere to talk it over with us.</p>
+        <p>At a meetup with <a href="https://luma.com/b54auyy3">The School for Moral Ambition</a>, we asked where a donation could do the most good.</p>
+        <p>For its monthly meetup in <a href="#rooms/ostrom/11-30">Ostrom on 30 November</a>, the <a href="https://luma.com/varcht8f">Brussels AGI Collective</a> invited MEP Reinier van Lanschot to discuss Europe’s role in a transforming AI world.</p>
+      </div>
+      ${hostArt('wolves','agi','school')}
+    </article>
+    <div class="row host-more"><a href="#communities">Meet the organisations</a><a href="#economy">Explore yin &amp; yang</a></div>
+  </section>`
 }
 const legend='<div class="legend"><b>2025</b><b>2026</b></div>'
 function bars(a,b,fmt=num){
@@ -587,7 +632,7 @@ function render(){
     if(withoutHack){metric='paid';monthFocus=4}
   }
   page()
-  if(page===year&&['praise','vision'].includes(anchor))jumpTo(anchor)
+  if(page===year&&['praise','hosts','vision'].includes(anchor))jumpTo(anchor)
   else if(page===economy&&['tokens','transfers','euros','costs','monthly'].includes(anchor))jumpTo(anchor)
   else if(hash==='#rooms'&&location.hash.includes('/'))el('day').scrollIntoView({block:'center'})
   else scrollTo(0,0)

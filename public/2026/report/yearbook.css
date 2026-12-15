@@ -5,6 +5,40 @@
 .chapter-links a,.vision-invite{font-weight:bold;letter-spacing:-.025em;text-underline-offset:4px;text-decoration-thickness:1px}
 .chapter-links a:hover,.vision-invite:hover{text-decoration-thickness:2px}
 .year-period{margin:58px 0 14px}
+/* Host stories and the original marks from each community. */
+.hosts{scroll-margin:32px;outline:none;margin-top:clamp(58px,6.6vw,92px)}
+.hosts h2{margin-bottom:clamp(24px,3vw,42px);text-wrap:balance}
+.host-story{display:grid;grid-template-columns:1.25fr 1fr;gap:5%;align-items:center;padding:clamp(28px,3vw,46px) 0;border-top:1px solid #00130940}
+.host-story:nth-of-type(even){grid-template-columns:1fr 1.25fr}
+.host-story:nth-of-type(even) .host-art{grid-column:1;grid-row:1}
+.host-story h3{font-size:clamp(28px,2.55vw,38px);letter-spacing:-.05em;line-height:1.06;text-wrap:balance}
+.host-copy p{margin:14px 0 0;font-size:clamp(17px,1.33vw,19px);letter-spacing:-.016em;line-height:1.46;text-wrap:pretty}
+.host-copy a,.host-more a{font-weight:bold;letter-spacing:-.025em;text-decoration-thickness:1px;text-underline-offset:3px}
+.host-copy a:hover,.host-more a:hover{text-decoration-thickness:2px}
+.host-more{border-top:1px solid #00130940;padding-top:22px;gap:16px}
+.host-art{width:100%;max-width:500px;justify-self:center;position:relative;aspect-ratio:2.02;isolation:isolate;container-type:inline-size}
+.host-mark{display:grid;place-items:center;position:absolute;transform:rotate(var(--angle));border-radius:1.4cqw;background:white;box-shadow:0 2px 2px #40240e1c,0 6px 12px #40240e15;transition:transform .2s,box-shadow .2s;overflow:hidden}
+.host-mark img{display:block;width:100%;height:auto}
+.host-mark:is(:hover,:focus-visible){z-index:2;transform:rotate(0) scale(1.05);box-shadow:0 2px 2px #40240e1a,0 10px 24px #40240e25}
+.host-citizen{left:3%;top:7%;width:55%;aspect-ratio:2.65;border-radius:99px;--angle:-5deg}
+/* The Citizenfund SVG includes a blank right half. Keep the whole wordmark centred. */
+.host-citizen img{position:absolute;max-width:none;width:164%;left:5%}
+.host-steward{left:10%;top:59%;width:65%;padding:4.15% 3.2%;--angle:4deg}
+.host-inner{right:5%;top:4%;width:31%;border-radius:50%;background:#ffcb46;border:1cqw solid white;--angle:8deg}
+.host-ted{width:68%;left:3%;top:7%;padding:4% 3.5%;--angle:-5deg}
+.host-films{right:4%;top:21%;width:36%;aspect-ratio:1;border-radius:50%;border:1.05cqw solid white;background:#90008b;--angle:6deg}
+.host-films img{position:absolute;width:187%;max-width:none}
+.host-money{left:26%;bottom:3%;width:26%;aspect-ratio:1;background:#fff;padding:3.3%;border-radius:25%;--angle:7deg}
+.host-wolves{left:0;top:11%;width:67%;padding:3% 3.5%;background:#d6ed83;border:1cqw solid white;--angle:-4deg}
+.host-agi{left:14%;bottom:7%;width:48%;padding:3.6% 3.4%;--angle:4deg}
+.host-school{right:4%;width:28%;top:9%;border:1cqw solid white;--angle:7deg}
+@media(max-width:840px){
+  .host-story,.host-story:nth-of-type(even){grid-template-columns:100%;gap:22px}
+  .host-story .host-art{max-width:410px;grid-row:1}
+  .host-copy{justify-self:center;width:100%;max-width:620px}
+  .host-story{padding:30px 0}
+}
+@media(prefers-reduced-motion:reduce){.host-mark{transition:none}}
 .praise,.tomorrow{scroll-margin:10px;outline:none;border-radius:22px}
 .praise{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);grid-template-areas:'heading picture' 'paper picture' 'source source';column-gap:4%;background:#062c25;color:#faf4ef;padding:clamp(30px,3.8vw,56px) clamp(30px,4vw,60px) 25px;align-items:center}
 .p-heading{grid-area:heading}
