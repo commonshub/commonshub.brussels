@@ -5,7 +5,25 @@ function album(){return '<button class="photo big" onclick="showPhoto(pic)"><img
 function turn(n){pic=(pic+n+10)%10;document.querySelector('.album').innerHTML=album()}
 function showPhoto(i){inside.innerHTML='<img src="/2026/report/'+photos[i]+'.webp" alt="'+caps[i]+'"><div class=row>'+caps[i]+'<button onclick="showPhoto('+(i+1)%10+')">Next photo</button></div>';modal.showModal()}
 const intro='<div class=label>Jan – Nov 2026　 /　 vs 2025</div>'
-function year(){main.innerHTML='<div class=hero><div>'+intro+'<h1>A year<br>in <em>common</em></h1><p>At 51 Rue de la Madeleine, a room full of people and the person who cares for the plants are both part of the story.</p></div><div class=album>'+album()+'</div></div>'+stats()+story()+graph()+'<div class=section><h2>Between gatherings</h2><p>A few moments from the community archive, including December. Tap a photo to see it in full.</p><div class=grid>'+photos.map((p,i)=>'<button onclick="showPhoto('+i+')"><img loading=lazy src="/2026/report/'+p+'.webp" alt="'+caps[i]+'">'+caps[i]+'</button>').join('')+'</div><div class=row><a href="https://commonshub.brussels/2026/photos">Full photo archive</a><button onclick="location.hash=\'rooms\'">Explore the rooms</button></div></div>';compare(now.m.indexOf(Math.max(...now.m)))}
+function year(){
+  main.innerHTML=`<div class="hero front">
+    <div><div class="label">51 rue de la Madeleine · Brussels</div>
+      <h1>A year<br>in <em>common</em></h1>
+      <p>What does it take to keep the Hub open? Some days it’s a Saturday afternoon spent on the accounts. Other days it’s getting there first, putting the coffee on and opening the door for the next person.</p>
+      <div class="chapter-links"><a href="#yearbook/praise">Read the thank-yous ↓</a><a href="#yearbook/vision">Our hopes for 2027 ↓</a></div>
+    </div><div class="album">${album()}</div>
+  </div>
+  ${praiseBook.view()}
+  ${story()}
+  <div class="year-period">${intro}</div>${stats()}${graph()}
+  <section class="section"><h2>Between gatherings</h2><p>A few moments from the community archive, including December. Tap a photo to see it in full.</p>
+    <div class="grid">${photos.map((p,i)=>`<button onclick="showPhoto(${i})"><img loading="lazy" src="/2026/report/${p}.webp" alt="${caps[i]}">${caps[i]}</button>`).join('')}</div>
+    <div class="row"><a href="https://commonshub.brussels/2026/photos">Full photo archive</a><button onclick="location.hash='rooms'">Explore the rooms</button></div>
+  </section>
+  ${nextYear()}`
+  praiseBook.bind()
+  compare(now.m.indexOf(Math.max(...now.m)))
+}
 function community(){main.innerHTML='<div class=section>'+intro+'<h1 style="font-size:clamp(50px,7vw,100px)">Who shared <em>the space?</em></h1><p>'+common+' organisations paid for rooms in both years. Explore their rentals and download a year card. Hosts can differ from payers, and groups using space for free are missing here.</p></div>'+stats(true)+'<div class=section><div class=row><input type=search placeholder="Find an organisation" aria-label="Find an organisation" oninput="query=this.value;list()"><div class=row id=years></div></div><div class=row style="margin:18px 0" id=filters></div><p id=result></p><div class=people id=people></div></div>';query='';list()}
 function list(){years.innerHTML=[1,0].map(y=>'<button class="'+(mode===y?'on':'')+'" onclick="mode='+y+';list()">'+(2025+y)+'</button>').join('');filters.innerHTML=['All','Multiple months','Both years','Only this year'].map(f=>'<button class="'+(filter===f?'on':'')+'" onclick="filter=this.textContent;list()">'+f+'</button>').join('');let o=data[mode].o,ids=keys(o).filter(id=>o[id][0].toLowerCase().includes(query.toLowerCase())&&({'All':true,'Multiple months':count(o[id])>1,'Both years':!!data[1-mode].o[id],'Only this year':!data[1-mode].o[id]})[filter]).sort((a,b)=>count(o[b])-count(o[a])||o[a][0].localeCompare(o[b][0]));result.textContent=ids.length+' organisations · Each orange dot marks the bill month of a room rental with a confirmed payment.';people.innerHTML=ids.map(id=>'<button onclick="card(\''+id+'\')"><b>'+escapeText(o[id][0])+'</b><div><div class=dots>'+months.map((m,i)=>'<i title="'+m+'" class="'+(o[id][1][String(i+1).padStart(2,0)]?'active':'')+'"></i>').join('')+'</div><small>'+count(o[id])+' mo · '+(data[1-mode].o[id]?'Both years':2025+mode)+'</small></div></button>').join('')||'Try a shorter name or another filter.'}
 
@@ -569,7 +587,8 @@ function render(){
     if(withoutHack){metric='paid';monthFocus=4}
   }
   page()
-  if(page===economy&&['tokens','transfers','euros','costs','monthly'].includes(anchor))jumpTo(anchor)
+  if(page===year&&['praise','vision'].includes(anchor))jumpTo(anchor)
+  else if(page===economy&&['tokens','transfers','euros','costs','monthly'].includes(anchor))jumpTo(anchor)
   else if(hash==='#rooms'&&location.hash.includes('/'))el('day').scrollIntoView({block:'center'})
   else scrollTo(0,0)
 }
