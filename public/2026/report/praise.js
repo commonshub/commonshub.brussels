@@ -152,40 +152,28 @@ function nextYear(){
       <p>Brussels needs more open civic spaces. Places where you can walk in without buying anything, meet your neighbours and call a meeting about the street you share.</p>
       <p>Who pays the rent on a room you can walk into for free? At the Hub, renting out rooms upstairs helps pay for the space we share downstairs. It’s one way to make a common <strong>financially sustainable</strong> without relying on unpredictable subsidies.</p>
       <p>We also need to be <strong>digitally sovereign</strong>. Our digital overlords have every incentive to keep us connected to them. We want to stay connected to each other.</p>
-      <p>That’s why we’re building <a href="https://openbelfry.org/slides" aria-label="Open Belfry slides">Open Belfry</a>, our own digital infrastructure. Imagine a neighbourhood that runs its own calendar, sends out its own invitations and decides together what happens to its data. We’ll try it out at <a href="https://opensourcevillage.org/">Open Source Village</a>, here at the Hub from 25 January to 5 February 2027.</p>
+      <p>That’s why we’re building <a href="https://openbelfry.org/slides" aria-label="Open Belfry slides">Open Belfry</a>, our own digital infrastructure. Imagine a neighbourhood that runs its own calendar, sends out its own invitations and decides together what happens to its data.</p>
     </div>
+    <a class="belfry-card" href="https://openbelfry.org/slides">
+      <img class="belfry-art" src="/2026/report/open-belfry.png" width="1054" height="1492" loading="lazy" alt="A pencil drawing of a belfry and a row of houses connected by a network beneath the street.">
+      <span class="belfry-brand"><img src="/2026/report/open-belfry-mark.svg" width="24" height="26" alt="">Open Belfry</span>
+      <span class="belfry-title">Digital infrastructure for <em>sovereign</em> communities</span>
+      <span class="belfry-link">Open the slides <span aria-hidden="true">↗</span></span>
+    </a>
+    <p class="vision-visit">We’ll try it out at <a href="https://opensourcevillage.org/">Open Source Village</a>, here at the Hub from 25 January to 5 February 2027.</p>
     <a class="village-card" href="https://opensourcevillage.org/" aria-label="Join Open Source Village at Commons Hub Brussels, 25 January to 5 February 2027">
       <img src="/2026/report/open-source-village-2027.png" width="1200" height="630" loading="lazy" alt="Join the Open Source Village at Commons Hub Brussels, 25 January to 5 February 2027">
       <span>opensourcevillage.org</span>
     </a>
     <div class="vision-closing">
-      <p>We also would love to start <strong>teaching more</strong>. Share our experience.</p>
+      <p>We’d also love to start <strong>teaching more</strong>. We want to share our experience and the tools we’ve built along the way.</p>
       <p>It was wonderful to bring together a couple of people from the community to teach this group of Italian teachers over the course of a week about the commons, sustainability and AI. More of that.</p>
-      <a class="vision-invite" href="mailto:hello@commonshub.brussels?subject=Teaching%20and%20learning%20at%20the%20Hub%20in%202027">What would you like to teach or learn?</a>
+      <div class="vision-questions">
+        <a class="vision-invite" href="mailto:hello@commonshub.brussels?subject=Teaching%20and%20learning%20at%20the%20Hub%20in%202027">What would you like to learn or teach?</a>
+        <a class="vision-invite" href="mailto:hello@commonshub.brussels?subject=Digital%20tools%20for%20my%20community">Which of the digital tools we’ve built would you love to have for your community?</a>
+      </div>
       <p>And as always, more community events and more circles to keep weaving relationships and building our collective resilience.</p>
       <p class="vision-motto">“Community is immunity.”</p>
     </div>
-    <svg class="bell-print" viewBox="0 0 390 450" fill="none" aria-hidden="true">
-      <circle cx="206" cy="219" r="165" fill="#c8bafa"/>
-      <g stroke="#001309" stroke-linejoin="round" stroke-width="4.5">
-        <path d="M183 115V14" />
-        <path d="M183 16q32-20 62 0t59 0l-1 48q-30 20-60 0t-60 0Z" fill="#ff4c02"/>
-        <path d="M184 75L72 202h224Z" fill="#001309"/>
-        <path d="M184 75l-54 125h109Z" fill="#faf4ef"/>
-        <path d="M90 204h190v183H90z" fill="#faf4ef"/>
-        <path d="M73 187h224v20H73z" fill="#ff4c02"/>
-        <path d="M120 364v-82a65 65 0 01130 0v82Z" fill="#001309"/>
-        <path d="M73 348h224v24H73zM95 372h180v76H95" fill="#faf4ef"/>
-        <path d="M113 386v48m35-48v48m37-48v48m37-48v48m35-48v48"/>
-        <g transform="rotate(-16 185 258)">
-          <circle cx="185" cy="317" r="13" fill="#ffcb46"/>
-          <path d="M178 253v-13h14v13m-7-2c-50 0-19 48-49 57v9h98v-9c-30-9 1-57-49-57Z" fill="#ffcb46"/>
-          <path d="M151 303h68"/>
-        </g>
-        <path d="M313 229l38-22m-34 51l51 3m-58 24l34 19M55 240l-34-18m32 45l-45 5m52 20l-28 24" stroke-linecap="round"/>
-      </g>
-      <path d="M79 26q0 46-40 46 40 0 40 44 0-44 41-44-41 0-41-46ZM329 83q0 39-35 39 35 0 35 40 0-40 36-40-36 0-36-39Z" fill="#ff4c02"/>
-      <g fill="#001309" transform="translate(184 151)"><circle r="20"/><g stroke="#d6ed83" stroke-width="6"><path d="M-13 0h26M-6.5 11.3l13-22.6m-13 0l13 22.6"/></g></g>
-    </svg>
   </section>`
 }

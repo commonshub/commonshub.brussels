@@ -65,22 +65,33 @@
 .p-print img{display:block;width:100%;height:auto;max-height:clamp(315px,29vw,425px);object-fit:cover}
 .p-print img[src$="06.webp"]{aspect-ratio:1;object-fit:contain;background:#0b0b0c}
 .p-print figcaption{text-align:center;margin:15px 0 5px;line-height:1.35;letter-spacing:-.025em;font-size:16px}
-.tomorrow{margin:72px 0 0;background:#d6ed83;display:grid;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr);grid-template-areas:"copy card" "copy bell" "closing bell";grid-template-rows:auto 1fr auto;column-gap:5%;align-items:start;overflow:hidden;padding:clamp(36px,4vw,58px) 5% 0}
+.tomorrow{margin:72px 0 0;background:#d6ed83;display:grid;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr);grid-template-areas:"copy belfry" "visit belfry" "closing card";column-gap:5%;align-items:start;overflow:hidden;padding:clamp(36px,4vw,58px) 5% 0}
 .vision-copy{grid-area:copy}
+.vision-visit{grid-area:visit}
 .vision-closing{grid-area:closing;padding-bottom:clamp(36px,4vw,58px)}
 .vision-copy h2{font-size:clamp(40px,4.5vw,63px);line-height:1;margin:18px 0 24px}
 .tomorrow p{font-size:clamp(17px,1.4vw,20px);line-height:1.44;letter-spacing:-.014em;margin-bottom:16px;text-wrap:pretty;max-width:65ch}
-.tomorrow strong,.vision-copy a{letter-spacing:-.03em;font-weight:bold}
+.tomorrow strong,.tomorrow p a{letter-spacing:-.03em;font-weight:bold}
 .tomorrow a{text-decoration-thickness:1px;text-underline-offset:3px}
 .tomorrow a:hover{text-decoration-thickness:2px}
-.vision-invite{display:inline-block;line-height:1.45;font-size:17px;margin-bottom:20px}
+.vision-questions{display:grid;justify-items:start;gap:12px;margin:22px 0}
+.vision-invite{line-height:1.45;font-size:clamp(17px,1.4vw,20px);text-wrap:pretty}
 .tomorrow .vision-motto{font-size:clamp(23px,2.4vw,36px);line-height:1.14;letter-spacing:-.05em;font-weight:bold;margin:22px 0 0;text-wrap:balance}
-.village-card{grid-area:card;display:block;position:relative;justify-self:center;width:100%;max-width:445px;padding:2.6% 2.6% 3.7%;box-shadow:0 5px 15px #0e261a22,0 1px 2px #0e261a26;transform:rotate(3deg);background:#fffaf0;margin:20px auto 35px;transition:transform .23s;text-align:center}
-.village-card::before{content:"";position:absolute;top:-11px;left:34%;width:32%;height:26px;transform:rotate(-7deg);background:#ff7133ec;clip-path:polygon(0 0,100% 0,98% 20%,100% 37%,98% 50%,100% 72%,98% 83%,100% 100%,0 100%,2% 83%,0 65%,2% 50%,0 36%,2% 23%)}
+.belfry-card,.village-card{display:block;position:relative;justify-self:center;align-self:center;width:100%;max-width:415px;box-shadow:0 5px 15px #0e261a22,0 1px 2px #0e261a26;transition:transform .23s}
+.belfry-card::before,.village-card::before{content:"";position:absolute;z-index:1;top:-11px;left:34%;width:32%;height:26px;transform:rotate(-7deg);background:#ff7133ec;clip-path:polygon(0 0,100% 0,98% 20%,100% 37%,98% 50%,100% 72%,98% 83%,100% 100%,0 100%,2% 83%,0 65%,2% 50%,0 36%,2% 23%)}
+.belfry-card{grid-area:belfry;container-type:inline-size;background:white;color:#131313;transform:rotate(-2.5deg);margin:14px auto 28px;text-decoration:none}
+.belfry-card::before{transform:rotate(7deg);background:#b7a3f6e8}
+.belfry-art{width:100%;height:auto;display:block}
+.belfry-brand,.belfry-title,.belfry-link{position:absolute;left:8.5%}
+.belfry-brand{display:flex;gap:.32em;align-items:center;top:11%;font-size:5.2cqw;letter-spacing:-.05em;font-weight:bold}
+.belfry-brand img{width:1.1em;height:auto}
+.belfry-title{top:29%;width:60%;letter-spacing:-.044em;font:8.85cqw/1.03 Georgia,"Times New Roman",serif}
+.belfry-title em{color:#b54306}
+.belfry-link{bottom:4.7%;font-size:clamp(13px,4.2cqw,18px);font-weight:bold;text-decoration:underline;text-underline-offset:3px}
+.village-card{grid-area:card;padding:2.6% 2.6% 3.7%;transform:rotate(3deg);background:#fffaf0;margin:20px auto 35px;text-align:center}
 .village-card img{display:block;width:100%;height:auto;margin:0 0 3.5%}
 .village-card span{font-size:clamp(16px,1.34vw,19px);font-weight:bold;letter-spacing:-.025em}
-.village-card:is(:hover,:focus-visible){transform:rotate(0) scale(1.025)}
-.bell-print{grid-area:bell;width:96%;display:block;align-self:end;justify-self:center}
+:is(.belfry-card,.village-card):is(:hover,:focus-visible){transform:rotate(0) scale(1.025)}
 @media(max-width:1040px){
   .praise{grid-template-columns:minmax(0,1.03fr) minmax(0,1fr);padding:32px 28px 20px;column-gap:26px}
   .p-paper{min-height:340px}
@@ -100,11 +111,11 @@
   #p-archive{margin:26px auto 14px;width:100%;max-width:455px}
   .p-print img{max-height:none}
   .p-controls{justify-content:center}
-  .tomorrow{grid-template-columns:100%;grid-template-areas:"copy" "card" "closing" "bell";grid-template-rows:auto;padding:34px 7% 0;gap:0;margin-top:45px}
+  .tomorrow{grid-template-columns:100%;grid-template-areas:"copy" "belfry" "visit" "card" "closing";padding:34px 7%;gap:0;margin-top:45px}
   .village-card{width:97%;margin:16px auto 32px;padding:9px 9px 13px}
-  .vision-closing{padding:0 0 20px}
+  .vision-closing{padding:0}
   .vision-copy h2{margin:17px 0}
-  .bell-print{width:65%;max-width:245px;justify-self:center}
+  .belfry-card{width:97%;margin:16px auto 32px}
 }
 @media(max-width:540px){
   .praise,.tomorrow{border-radius:17px}
@@ -143,4 +154,4 @@
   #p-next span{display:none}
   .p-controls select{padding-left:9px;padding-right:23px;letter-spacing:-.02em;background-position:calc(100% - 6px) center}
 }
-@media(prefers-reduced-motion:reduce){#p-traces path{animation:none}.p-node .p-face,.village-card{transition:none}}
+@media(prefers-reduced-motion:reduce){#p-traces path{animation:none}.p-node .p-face,.village-card,.belfry-card{transition:none}}
