@@ -9,6 +9,7 @@ import { Logo } from "@/components/logo"
 import { ActionToggle } from "@/components/dashboard/action-toggle"
 import { AddEmailCard } from "@/components/dashboard/add-email"
 import { IntroduceYourself } from "@/components/dashboard/introduce-yourself"
+import { DashboardMemberUpdate } from "@/components/member-updates/dashboard-update"
 import { CoworkBox } from "@/components/dashboard/cowork-box"
 import { DoorTile, ElinorCard, lockedReason } from "@/components/dashboard/hub-access"
 import { UnpaidInvoices } from "@/components/dashboard/unpaid-invoices"
@@ -74,6 +75,9 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
       )}
       <h1 className="text-3xl font-extrabold text-foreground sm:text-4xl">Hi {user.username}</h1>
       <p className="mt-1 text-muted-foreground">Welcome home.</p>
+      <Suspense fallback={null}>
+        <DashboardMemberUpdate user={user} readOnly={readOnly} />
+      </Suspense>
 
       {/* What's missing on their account: an email, an introduction. */}
       {!readOnly && chbPubkey() && (

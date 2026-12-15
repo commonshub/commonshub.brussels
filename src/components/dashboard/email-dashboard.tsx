@@ -15,6 +15,7 @@ import { membershipStanding } from "@/lib/membership-standing"
 import { MyBookings } from "@/components/dashboard/my-bookings"
 import { OrganisationsCard, type Org } from "@/components/dashboard/my-organisations"
 import { UpcomingEvents } from "@/components/dashboard/upcoming-events"
+import { DashboardMemberUpdate } from "@/components/member-updates/dashboard-update"
 import { callTokenBot } from "@/lib/token-bot"
 
 /**
@@ -48,6 +49,9 @@ export async function EmailDashboard({ email, name, paid, linked, viewAs }: { em
       )}
       <h1 className="text-3xl font-extrabold text-foreground sm:text-4xl">Hi {shown}</h1>
       <p className="mt-1 text-muted-foreground">Welcome to the Commons Hub.</p>
+      <Suspense fallback={null}>
+        <DashboardMemberUpdate user={{ email }} readOnly={!!viewAs} />
+      </Suspense>
       {linked && discordLinked && <p className="mt-4 rounded-xl bg-green-100 p-3 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">Your Discord account is linked.</p>}
       {!viewAs && known && discordLinked === false && <LinkDiscordCard />}
 
