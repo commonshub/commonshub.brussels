@@ -13,6 +13,8 @@ import { AccountsBreakdown } from "./account-cards";
 import { readAllAnnualAccounts } from "@/lib/annual-accounts";
 import { loadFinanceOutlook } from "@/lib/finance-outlook";
 import { FinanceOutlookSection } from "./outlook";
+import { ProjectAccountsSection } from "./project-accounts";
+import { loadProjectAccounts } from "@/lib/project-accounts";
 import { loadDebtLedger } from "@/lib/debt";
 
 // Data is read from local files at request time; never statically cached.
@@ -42,6 +44,10 @@ export default async function FinanceOverviewPage() {
     new Date(),
     ledger ? { outstanding: ledger.totals.outstanding, lenders: ledger.totals.holders, stale: ledger.stale } : null
   );
+
+  // Split the exact total (not the rounded one) between the Hub and the
+  // projects it hosts. The figures are the same in every tier.
+  const projectAccounts = loadProjectAccounts(accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0));
 
   return (
     <div className="min-h-screen bg-background">
@@ -95,6 +101,8 @@ export default async function FinanceOverviewPage() {
           </Card>
 
           <AccountsBreakdown active={accounts} archived={archivedAccounts} />
+
+          <ProjectAccountsSection data={projectAccounts} />
 
           {/* Monthly Breakdown (interactive) */}
           <MonthlyBreakdownTable

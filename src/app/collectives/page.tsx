@@ -4,7 +4,7 @@ import { isMember } from "@/lib/admin-check";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { tierFor } from "@/lib/data-paths";
-import { readAllMonths, summarizeCollectives } from "@/lib/collectives";
+import { loadCollectiveSummaries } from "@/lib/collectives";
 import { eur, signedEur, shortDate } from "./format";
 
 // Read from the dataset at request time; never prerendered.
@@ -19,8 +19,7 @@ export default async function CollectivesPage() {
   // Members read the members tier, everyone else the public tier. The
   // figures are the same in both; only the transactions behind them differ.
   const tier = tierFor(await isMember());
-  const months = readAllMonths(tier);
-  const collectives = summarizeCollectives(months.flatMap((m) => m.transactions)).filter((c) => c.transactionCount > 0);
+  const collectives = loadCollectiveSummaries(tier).filter((c) => c.transactionCount > 0);
 
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8">
@@ -38,7 +37,7 @@ export default async function CollectivesPage() {
           <CardTitle className="text-xl">All collectives</CardTitle>
           <CardDescription>Largest income first. Amounts in euros (EUR, EURe and EURb together).</CardDescription>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
+        <CardContent className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>

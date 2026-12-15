@@ -17,6 +17,7 @@ import settings from "@/settings/settings.json";
 import { listMonths, listYears } from "./dataset";
 import type { Tier } from "./data-paths";
 import { collectiveLabel, isExcluded, reportFlowFor } from "./reports";
+import { overAllTransactions } from "./transactions-cache";
 import { readMonthlyCounterpartyMetadata, readMonthlyTransactions } from "./transactions";
 import type { CounterpartyMetadata } from "@/types/counterparties";
 import type { Transaction } from "@/types/transactions";
@@ -162,6 +163,15 @@ export function summarizeCollectives(transactions: Transaction[]): CollectiveSum
       if (b.key === "commonshub") return 1;
       return b.income - a.income || b.transactionCount - a.transactionCount || a.label.localeCompare(b.label);
     });
+}
+
+/**
+ * summarizeCollectives over all of a tier's transactions, recomputed only
+ * when chb rewrites a month (transactions-cache.ts). The figures are the
+ * same in every tier.
+ */
+export function loadCollectiveSummaries(tier: Tier = "public"): CollectiveSummary[] {
+  return overAllTransactions("collective-summaries", tier, summarizeCollectives);
 }
 
 export interface MonthTransactions {
