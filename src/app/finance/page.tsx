@@ -16,6 +16,7 @@ import { FinanceOutlookSection } from "./outlook";
 import { ProjectAccountsSection } from "./project-accounts";
 import { loadProjectAccounts } from "@/lib/project-accounts";
 import { loadDebtLedger } from "@/lib/debt";
+import { features } from "@/lib/features";
 
 // Data is read from local files at request time; never statically cached.
 export const dynamic = "force-dynamic";
@@ -47,7 +48,10 @@ export default async function FinanceOverviewPage() {
 
   // Split the exact total (not the rounded one) between the Hub and the
   // projects it hosts. The figures are the same in every tier.
-  const projectAccounts = loadProjectAccounts(accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0));
+  // Hidden behind a feature flag until the per-project data is correct.
+  const projectAccounts = features.projectBalances()
+    ? loadProjectAccounts(accounts.reduce((sum, acc) => sum + (acc.balance ?? 0), 0))
+    : null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -65,7 +69,7 @@ export default async function FinanceOverviewPage() {
           <FinanceOutlookSection outlook={outlook} />
 
           {/* Total Summary Card */}
-          <Card className="bg-primary/5 border-primary/20">
+          <AccountsBreakdown active={accounts} archived={archivedAccounts}>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2">
                 <Wallet className="w-4 h-4" />
@@ -98,11 +102,9 @@ export default async function FinanceOverviewPage() {
                 the change in total balance.
               </p>
             </CardContent>
-          </Card>
+          </AccountsBreakdown>
 
-          <AccountsBreakdown active={accounts} archived={archivedAccounts} />
-
-          <ProjectAccountsSection data={projectAccounts} />
+          {projectAccounts && <ProjectAccountsSection data={projectAccounts} />}
 
           {/* Monthly Breakdown (interactive) */}
           <MonthlyBreakdownTable
