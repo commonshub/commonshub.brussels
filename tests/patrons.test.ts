@@ -45,4 +45,16 @@ describe("the founding patrons", () => {
       if (profile.photo) expect(fs.existsSync(path.join(__dirname, "..", "public", profile.photo))).toBe(true);
     }
   });
+
+  it("adds later interest-free loans to the same patron", () => {
+    const later = parseLedger(
+      csv.trimEnd() + "\n15/12/2026,MINT,Xavier,10 000 €,,Interest-free loan,,,\n15/12/2026,MINT,Friedger,10 000 €,,Interest-free loan,,,\n",
+      "2026-12-15T00:00:00.000Z",
+    );
+    const after = patronsFromLedger(later);
+    expect(after.total).toBe(83_500);
+    expect(after.patrons.find((p) => p.ledgerName === "Xavier")?.amount).toBe(20_000);
+    expect(after.patrons.find((p) => p.ledgerName === "Friedger")).toMatchObject({ amount: 15_000, tier: 10_000, since: "2024-05-22" });
+    expect(after.patrons).toHaveLength(16);
+  });
 });
