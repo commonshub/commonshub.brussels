@@ -5,6 +5,7 @@ import { annotationsFor, loadOpendataAnnotations } from "./opendata-annotations"
 import { buildOpendataMonthly, opendataCoverage, type OpendataMonth } from "./opendata-monthly";
 import { TOKEN_TERMS } from "./token-terms";
 import { loadProjectAccounts, type ProjectAccounts } from "./project-accounts";
+import { features } from "./features";
 
 /**
  * Markdown versions of /finance, /economy and /community for agents
@@ -85,7 +86,7 @@ export function financeMarkdown(baseUrl: string): string {
   const { months } = recentMonths(baseUrl);
   const hub = (m: OpendataMonth) => m.money?.byCollective.commonshub;
   const bills = pendingBills();
-  const projects = projectAccountsMarkdown(loadProjectAccounts());
+  const projects = features.projectBalances() ? projectAccountsMarkdown(loadProjectAccounts()) : "";
   return `# Commons Hub Brussels — finances
 
 > All community funds are managed transparently. Every euro in and out of the Hub's accounts (KBC bank, Stripe, EURe on Gnosis) is published as open data.

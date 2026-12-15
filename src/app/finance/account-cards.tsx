@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Card,
   CardContent,
@@ -59,21 +59,43 @@ function AccountCard({ account }: { account: AccountData }) {
   );
 }
 
-/** A line under the total that opens the per-account cards; closed by default. */
-export function AccountsBreakdown({ active, archived }: { active: AccountData[]; archived: AccountData[] }) {
+/**
+ * The total card, with a line at its bottom that opens the per-account cards
+ * right under it; closed by default. The toggle sits inside the card so it is
+ * clearly the total's, not the next card's.
+ */
+export function AccountsBreakdown({
+  active,
+  archived,
+  children,
+}: {
+  active: AccountData[];
+  archived: AccountData[];
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-4">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
-        {open ? "Hide" : "Show"} the breakdown per account ({active.length})
-      </button>
-      {open && <AccountCards active={active} archived={archived} />}
+      <Card className="bg-primary/5 border-primary/20">
+        {children}
+        <CardContent className="pt-0">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls="account-cards"
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+            {open ? "Hide" : "Show"} the breakdown per account ({active.length})
+          </button>
+        </CardContent>
+      </Card>
+      {open && (
+        <div id="account-cards">
+          <AccountCards active={active} archived={archived} />
+        </div>
+      )}
     </div>
   );
 }
