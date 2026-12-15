@@ -1,9 +1,10 @@
 /**
  * The patrons: the people and companies whose money opened the Commons Hub
- * in 2024, as interest-free loans or as donations.
+ * in 2024, and keeps it going, as interest-free loans or as donations.
  *
  * For the loans, who and how much comes from the debt ledger (lib/debt.ts, the stewards'
- * sheet behind /debt): every mint marked "Initial funding". Nothing is copied
+ * sheet behind /debt): every mint marked "Initial funding" (2024) or
+ * "Interest-free loan" (later loans). Nothing is copied
  * here, so the page always adds up to the ledger. What the ledger does not
  * hold, a face and a link, is in PATRON_PROFILES, by the name the ledger uses.
  */
@@ -14,8 +15,8 @@ import type { DebtLedger } from "./debt"
 export const PATRON_TIERS = [10_000, 5_000, 2_000] as const
 export type PatronTier = (typeof PATRON_TIERS)[number]
 
-/** How the ledger marks the money that opened the hub. */
-const INITIAL_FUNDING = /^initial funding$/i
+/** How the ledger marks money lent to the hub: "Initial funding" in 2024, "Interest-free loan" since. */
+const LOAN = /^(initial funding|interest-free loan)\b/i
 
 export interface PatronProfile {
   /** The name to show, when it is not the ledger's. */
@@ -90,11 +91,11 @@ export function tierOf(amount: number): PatronTier | null {
   return PATRON_TIERS.find((t) => amount >= t) ?? null
 }
 
-/** The founding patrons from the ledger: the largest first, then the earliest. */
+/** The patrons from the ledger, their loans added up: the largest first, then the earliest. */
 export function patronsFromLedger(ledger: Pick<DebtLedger, "transactions">, profiles: Record<string, PatronProfile> = PATRON_PROFILES): Patrons {
   const byName = new Map<string, { amount: number; since: string }>()
   for (const t of ledger.transactions) {
-    if (t.type !== "MINT" || !INITIAL_FUNDING.test(t.comment.trim()) || NOT_A_LOAN.has(t.name)) continue
+    if (t.type !== "MINT" || !LOAN.test(t.comment.trim()) || NOT_A_LOAN.has(t.name)) continue
     const p = byName.get(t.name)
     byName.set(t.name, { amount: (p?.amount ?? 0) + t.amount, since: p && p.since < t.date ? p.since : t.date })
   }

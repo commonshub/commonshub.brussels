@@ -10,10 +10,10 @@ export const revalidate = 86_400
 
 export const metadata: Metadata = {
   title: "Patrons | Commons Hub Brussels",
-  description: "The people and organisations whose donations and interest-free loans opened the Commons Hub Brussels in 2024, and how to become a patron.",
+  description: "The people and organisations whose donations and interest-free loans opened the Commons Hub Brussels in 2024 and keep it going, and how to become a patron.",
   openGraph: {
     title: "The patrons of the Commons Hub Brussels",
-    description: "The people and companies who gave, or lent interest-free, the money that opened the Commons Hub in 2024.",
+    description: "The people and companies who gave, or lent interest-free, the money that opened the Commons Hub in 2024 and keeps it going.",
     images: ["/images/ogimage-default.jpg"],
   },
 }
@@ -65,7 +65,7 @@ function Face({ patron, tier, note }: { patron: PatronProfile & { name: string }
   )
 }
 
-/** /patrons: who put in the money that opened the hub in 2024 (from the debt ledger), and how to join them. */
+/** /patrons: who put in the money that opened the hub in 2024 and keeps it going (loans from the debt ledger), and how to join them. */
 export default async function PatronsPage() {
   const { patrons, tiers, total } = patronsFromLedger(await loadDebtLedger())
   const donated = DONORS.reduce((s, d) => s + d.amount, 0)
@@ -94,7 +94,7 @@ export default async function PatronsPage() {
 
       <h2 className="mt-16 text-3xl font-extrabold text-foreground">Interest-free loans</h2>
       <p className="mt-2 max-w-2xl text-muted-foreground">
-        {patrons.length} people and companies lent {formatEuro(total)} to open the hub in 2024, each recorded in our{" "}
+        {patrons.length} people and companies lent {formatEuro(total)} interest-free, each loan recorded in our{" "}
         <Link href="/debt" className="text-primary underline underline-offset-2">
           debt ledger
         </Link>
