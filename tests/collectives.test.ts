@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, test } from "@jest/globals";
 import {
+  collectiveClosings,
   collectiveKeys,
   normalizeCollectiveSlug,
   resolveCollectiveKey,
@@ -64,7 +65,8 @@ describe("collective balance", () => {
     tx({ type: "BURN", amount: -2, currency: "CHT", accountSlug: "cht" }),
   ];
 
-  const summary = summarizeCollective("brusselspay", rows);
+  // Without closings: the tagged rows alone (Brussels Pay is closed in settings).
+  const summary = summarizeCollective("brusselspay", rows, new Map());
 
   test("sums income and spending over all years, euros and euro stablecoins together", () => {
     expect(summary.income).toBe(44541.59);
@@ -96,16 +98,68 @@ describe("collective balance", () => {
   test("Stripe rows count their net (normalized) amount and payouts are left out", () => {
     const stripe = (amount: number, normalizedAmount: number, category: string) =>
       tx({ type: "CREDIT", amount, normalizedAmount, provider: "stripe", accountSlug: "stripe", accountId: "stripe" }, { category });
-    const s = summarizeCollective("brusselspay", [stripe(10, 9.5, "debt"), stripe(500, 500, "payout")]);
+    const s = summarizeCollective("brusselspay", [stripe(10, 9.5, "debt"), stripe(500, 500, "payout")], new Map());
     expect(s.income).toBe(9.5);
   });
 
   test("the index lists settings collectives and any key a transaction carries, Commons Hub first", () => {
     const keys = collectiveKeys(rows);
     expect(keys).toEqual(expect.arrayContaining(["commonshub", "brusselspay", "openletter"]));
-    const list = summarizeCollectives(rows);
+    const list = summarizeCollectives(rows, new Map());
     expect(list[0].key).toBe("commonshub");
     expect(list[1].key).toBe("brusselspay");
+  });
+});
+
+describe("closed collective", () => {
+  // Brussels Pay: a subsidy in, consulting out, closed with money left over.
+  const rows: Transaction[] = [
+    tx({ type: "CREDIT", amount: 100000, timestamp: at(2024, 9) }, { category: "subsidy" }),
+    tx({ type: "DEBIT", amount: -64334.11, timestamp: at(2025, 4) }, { category: "consulting" }),
+    tx({ type: "CREDIT", amount: 2000, timestamp: at(2025, 1) }, { collective: "commonshub", category: "donation" }),
+  ];
+  const closings = new Map([["brusselspay", { date: "2025-05-20", surplusTo: "commonshub" }]]);
+
+  test("its surplus goes to the receiver on the closing date: its balance is zero, the receiver's grows", () => {
+    const closed = summarizeCollective("brusselspay", rows, closings);
+    expect(closed.balance).toBe(0);
+    expect(closed.income).toBe(100000);
+    expect(closed.expenses).toBe(100000);
+    expect(closed.closed).toEqual({ from: "brusselspay", to: "commonshub", date: "2025-05-20", amount: 35665.89 });
+    expect(closed.byCategory.find((r) => r.key === "surplus-to:commonshub")?.expenses).toBe(35665.89);
+    expect(closed.byYear.find((r) => r.key === "2025")?.net).toBe(-100000);
+
+    const hub = summarizeCollective("commonshub", rows, closings);
+    expect(hub.balance).toBe(37665.89);
+    expect(hub.received).toEqual([closed.closed]);
+    expect(hub.byCategory.find((r) => r.key === "surplus-from:brusselspay")?.income).toBe(35665.89);
+  });
+
+  test("the transfer moves money between collectives, never creates it", () => {
+    const total = (list: { balance: number }[]) => Math.round(list.reduce((s, c) => s + c.balance, 0) * 100) / 100;
+    expect(total(summarizeCollectives(rows, closings))).toBe(total(summarizeCollectives(rows, new Map())));
+  });
+
+  test("only what it held on the closing day moves; later rows still count", () => {
+    const later = [...rows, tx({ type: "DEBIT", amount: -100, timestamp: at(2025, 7) }, { category: "consulting" })];
+    expect(summarizeCollective("brusselspay", later, closings).balance).toBe(-100);
+  });
+
+  test("a deficit is covered by the receiver", () => {
+    const short = [tx({ type: "DEBIT", amount: -50, timestamp: at(2025, 1) }, { category: "consulting" })];
+    expect(summarizeCollective("brusselspay", short, closings).balance).toBe(0);
+    expect(summarizeCollective("commonshub", short, closings).balance).toBe(-50);
+  });
+
+  test("settings: a closing needs a date; the surplus goes to the host by default", () => {
+    const c = collectiveClosings({
+      a: { name: "A", closed: { date: "2025-01-31" } },
+      b: { name: "B", closed: { date: "soon" } },
+      c: { name: "C" },
+      commonshub: { name: "Commons Hub", closed: { date: "2025-01-31" } },
+    });
+    expect([...c.entries()]).toEqual([["a", { date: "2025-01-31", surplusTo: "commonshub" }]]);
+    expect(collectiveClosings().get("brusselspay")).toEqual({ date: "2025-05-20", surplusTo: "commonshub" });
   });
 });
 

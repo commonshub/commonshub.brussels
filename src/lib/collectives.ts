@@ -9,6 +9,14 @@
  * Euros and the euro stablecoins (EURe, EURb) are one balance; CHT
  * contribution tokens are counted apart, minted vs burnt.
  *
+ * A collective that has ended can be marked closed in settings
+ * (finance.collectives.<key>.closed = { date, surplusTo }): what it held on
+ * that day went to another collective, the host by default, like the
+ * surplus of every finished project. The summaries show it as one transfer
+ * on the closing date: out of the closed collective (its balance drops to
+ * zero) and into the receiver. No transaction is invented in the dataset;
+ * only these totals carry it.
+ *
  * Readers pick one audience tier (tierFor) and never merge tiers, like every
  * other dataset reader.
  */
@@ -33,6 +41,15 @@ export interface CollectiveRow {
   net: number;
 }
 
+/** A closed collective's surplus, moved to another collective on its closing date. */
+export interface SurplusTransfer {
+  from: string;
+  to: string;
+  /** "2025-05-20" */
+  date: string;
+  amount: number;
+}
+
 export interface CollectiveSummary {
   key: string;
   label: string;
@@ -48,7 +65,37 @@ export interface CollectiveSummary {
   lastActivity: number | null;
   /** Transactions tagged with the collective, counted or not. */
   transactionCount: number;
+  /** Set when the collective is closed: where its surplus went. */
+  closed?: SurplusTransfer;
+  /** Surpluses of closed collectives this one received. */
+  received?: SurplusTransfer[];
 }
+
+export interface CollectiveClosing {
+  /** "2025-05-20": the surplus is what the collective held at the end of that day. */
+  date: string;
+  /** Who received the surplus; the host (commonshub) when not set. */
+  surplusTo: string;
+}
+
+type CollectiveSettings = Record<string, { name?: string; closed?: { date?: string; surplusTo?: string } }>;
+
+/** The closed collectives in settings, by key. */
+export function collectiveClosings(
+  collectives: CollectiveSettings = settings.finance.collectives as CollectiveSettings
+): Map<string, CollectiveClosing> {
+  const out = new Map<string, CollectiveClosing>();
+  for (const [key, c] of Object.entries(collectives)) {
+    const date = c.closed?.date;
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const surplusTo = c.closed?.surplusTo?.trim() || "commonshub";
+    if (surplusTo !== key) out.set(key, { date, surplusTo });
+  }
+  return out;
+}
+
+/** The end of a closing day, in seconds. */
+const endOfDay = (date: string) => Date.parse(`${date}T23:59:59Z`) / 1000;
 
 /** "Brussels-Pay", "brussels pay", "BrusselsPay" → "brusselspay". */
 export function normalizeCollectiveSlug(slug: string): string {
@@ -101,8 +148,66 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 
 const yearOf = (tx: Transaction) => String(new Date(tx.timestamp * 1000).getUTCFullYear());
 
-/** One collective's totals from the transactions tagged with it. */
-export function summarizeCollective(key: string, transactions: Transaction[]): CollectiveSummary {
+/** One collective's euros in minus out, counting transactions up to `until` (seconds). */
+function balanceUntil(key: string, transactions: Transaction[], until: number): number {
+  let balance = 0;
+  for (const tx of transactions) {
+    if (collectiveOf(tx) !== key || tx.timestamp > until || !EURO_CURRENCIES.has(tx.currency)) continue;
+    const flow = reportFlowFor(tx);
+    if (flow) balance += flow.direction === "CREDIT" ? flow.amount : -flow.amount;
+  }
+  return cents(balance);
+}
+
+/**
+ * One collective's totals from the transactions tagged with it, with the
+ * surplus transfers of closed collectives (collectiveClosings) applied.
+ */
+export function summarizeCollective(
+  key: string,
+  transactions: Transaction[],
+  closings: Map<string, CollectiveClosing> = collectiveClosings()
+): CollectiveSummary {
+  const summary = tagTotals(key, transactions);
+  const transfers: SurplusTransfer[] = [];
+  for (const [from, c] of closings) {
+    if (from !== key && c.surplusTo !== key) continue;
+    const amount = balanceUntil(from, transactions, endOfDay(c.date));
+    transfers.push({ from, to: c.surplusTo, date: c.date, amount });
+  }
+  const byYear = new Map(summary.byYear.map((r) => [r.key, { ...r }]));
+  const byCategory = new Map(summary.byCategory.map((r) => [r.key, { ...r }]));
+  for (const t of transfers) {
+    const out = t.from === key;
+    // A deficit moves the other way: the receiver covers it.
+    const direction = (t.amount >= 0) === out ? "DEBIT" : "CREDIT";
+    const amount = Math.abs(t.amount);
+    if (out) summary.closed = t;
+    else (summary.received ??= []).push(t);
+    if (!amount) continue;
+    if (direction === "CREDIT") summary.income = cents(summary.income + amount);
+    else summary.expenses = cents(summary.expenses + amount);
+    const year = t.date.slice(0, 4);
+    addRow(byYear, year, year, direction, amount);
+    const category = out ? `surplus-to:${t.to}` : `surplus-from:${t.from}`;
+    const label = out ? `Surplus to ${collectiveLabel(t.to)}` : `Surplus from ${collectiveLabel(t.from)}`;
+    addRow(byCategory, category, label, direction, amount);
+  }
+  if (!transfers.length) return summary;
+  const rounded = (rows: Map<string, CollectiveRow>) =>
+    Array.from(rows.values()).map((r) => ({ ...r, income: cents(r.income), expenses: cents(r.expenses), net: cents(r.net) }));
+  return {
+    ...summary,
+    balance: cents(summary.income - summary.expenses),
+    byYear: rounded(byYear).sort((a, b) => b.key.localeCompare(a.key)),
+    byCategory: rounded(byCategory).sort(
+      (a, b) => Math.abs(b.income) + Math.abs(b.expenses) - (Math.abs(a.income) + Math.abs(a.expenses))
+    ),
+  };
+}
+
+/** One collective's totals from the transactions tagged with it, nothing else. */
+function tagTotals(key: string, transactions: Transaction[]): CollectiveSummary {
   const byYear = new Map<string, CollectiveRow>();
   const byCategory = new Map<string, CollectiveRow>();
   let income = 0;
@@ -155,9 +260,12 @@ export function summarizeCollective(key: string, transactions: Transaction[]): C
 }
 
 /** Every collective, largest income first, Commons Hub on top. */
-export function summarizeCollectives(transactions: Transaction[]): CollectiveSummary[] {
+export function summarizeCollectives(
+  transactions: Transaction[],
+  closings: Map<string, CollectiveClosing> = collectiveClosings()
+): CollectiveSummary[] {
   return collectiveKeys(transactions)
-    .map((key) => summarizeCollective(key, transactions))
+    .map((key) => summarizeCollective(key, transactions, closings))
     .sort((a, b) => {
       if (a.key === "commonshub") return -1;
       if (b.key === "commonshub") return 1;
