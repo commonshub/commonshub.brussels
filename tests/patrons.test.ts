@@ -6,6 +6,14 @@ import { DONORS, PATRON_PROFILES, patronsFromLedger, tierOf } from "@/lib/patron
 const csv = fs.readFileSync(path.join(__dirname, "fixtures", "debt-tokens.csv"), "utf8");
 const ledger = parseLedger(csv, "2026-08-20T00:00:00.000Z");
 const { patrons, tiers, total } = patronsFromLedger(ledger);
+// The loans made since, as the ledger records them: Xavier and Friedger add to theirs, Maxim is a new patron.
+const later = patronsFromLedger(
+  parseLedger(
+    csv.trimEnd() +
+      "\n15/12/2026,MINT,Xavier,10 000 €,,Interest-free loan,,,\n15/12/2026,MINT,Friedger,10 000 €,,Interest-free loan,,,\n16/12/2026,MINT,Maxim,5 000 €,,Interest-free loan,,,\n",
+    "2026-12-16T00:00:00.000Z",
+  ),
+);
 
 describe("the founding patrons", () => {
   it("add up to what opened the hub", () => {
@@ -39,22 +47,18 @@ describe("the founding patrons", () => {
   });
 
   it("has a profile only for names the ledger holds, with a photo that exists", () => {
-    const names = new Set(patrons.map((p) => p.ledgerName));
+    const names = new Set(later.patrons.map((p) => p.ledgerName));
     for (const [name, profile] of Object.entries(PATRON_PROFILES)) {
       expect(names.has(name)).toBe(true);
       if (profile.photo) expect(fs.existsSync(path.join(__dirname, "..", "public", profile.photo))).toBe(true);
     }
   });
 
-  it("adds later interest-free loans to the same patron", () => {
-    const later = parseLedger(
-      csv.trimEnd() + "\n15/12/2026,MINT,Xavier,10 000 €,,Interest-free loan,,,\n15/12/2026,MINT,Friedger,10 000 €,,Interest-free loan,,,\n",
-      "2026-12-15T00:00:00.000Z",
-    );
-    const after = patronsFromLedger(later);
-    expect(after.total).toBe(83_500);
-    expect(after.patrons.find((p) => p.ledgerName === "Xavier")?.amount).toBe(20_000);
-    expect(after.patrons.find((p) => p.ledgerName === "Friedger")).toMatchObject({ amount: 15_000, tier: 10_000, since: "2024-05-22" });
-    expect(after.patrons).toHaveLength(16);
+  it("adds later interest-free loans, to the same patron or as a new one", () => {
+    expect(later.total).toBe(88_500);
+    expect(later.patrons.find((p) => p.ledgerName === "Xavier")?.amount).toBe(20_000);
+    expect(later.patrons.find((p) => p.ledgerName === "Friedger")).toMatchObject({ amount: 15_000, tier: 10_000, since: "2024-05-22" });
+    expect(later.patrons.find((p) => p.ledgerName === "Maxim")).toMatchObject({ name: "Maxim Berge", amount: 5_000, tier: 5_000, since: "2026-12-16" });
+    expect(later.patrons).toHaveLength(17);
   });
 });
