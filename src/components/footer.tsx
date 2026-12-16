@@ -137,6 +137,11 @@ export function Footer() {
                   Volunteer
                 </Link>
               </li>
+              <li>
+                <Link href="/support" className={linkClass}>
+                  Support us
+                </Link>
+              </li>
             </ul>
           </div>
 
