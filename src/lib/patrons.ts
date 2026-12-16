@@ -44,7 +44,7 @@ export const PATRON_PROFILES: Record<string, PatronProfile> = {
   Leen: { name: "Leen Schelfhout", photo: "/images/patrons/leen.jpg", url: "https://www.linkedin.com/in/leen-schelfhout" },
   "Jan Willems": { photo: "/images/patrons/jan-willems.jpg", url: "https://www.linkedin.com/in/jmwillems" },
   "Alain Boribon": { photo: "/images/patrons/alain.jpg", url: "https://www.linkedin.com/in/alain-boribon-02298a144/" },
-  Maxim: { name: "Maxim Berge", url: "https://www.linkedin.com/in/maxim-berge" },
+  Maxim: { name: "Maxim Berge", photo: "/images/patrons/maxim.jpg", url: "https://www.linkedin.com/in/maxim-berge" },
   Bastien: { name: "Bastien Van Wylick", photo: "/images/patrons/bastien.jpg", url: "https://www.linkedin.com/in/bastien-van-wylick-90160b26/" },
 }
 
