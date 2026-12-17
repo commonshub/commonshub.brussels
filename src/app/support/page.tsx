@@ -1,17 +1,24 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import Link from "next/link"
-import { ArrowRight, Hourglass, Landmark, Megaphone, Shirt, Sparkles } from "lucide-react"
+import { ArrowRight, HandCoins, Hourglass, Landmark, Megaphone, Shirt, Sparkles } from "lucide-react"
 
+import { CampaignProgressBar } from "@/components/support/campaign-progress"
 import { YearInReviewCard } from "@/components/year-in-review-card"
+import { readTierJson } from "@/lib/dataset"
+import { loadDebtLedger } from "@/lib/debt"
+import { campaignMonths, campaignProgress, type CampaignTx } from "@/lib/support-campaign"
+
+// The progress reads DATA_DIR, which is only mounted at runtime: never prerender.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Support the Commons Hub | Commons Hub Brussels",
   description:
-    "After a difficult 2026, the Commons Hub needs €63k of liquidity. Buy a T-shirt, pay your membership, prepay your use of the space, lend us money interest-free, or spread the word.",
+    "After a difficult 2026, the Commons Hub needs €63k of liquidity. Buy a T-shirt, pay your membership, prepay your use of the space, lend us money interest-free, donate on Giveth, or spread the word.",
   openGraph: {
     title: "The Commons Hub needs you",
-    description: "Five ways to help the Commons Hub Brussels keep going in 2027 and beyond.",
+    description: "Six ways to help the Commons Hub Brussels keep going in 2027 and beyond.",
     images: ["/images/ogimage-default.jpg"],
   },
 }
@@ -50,6 +57,12 @@ const WAYS: Way[] = [
     title: "Make an interest-free loan",
     text: "Join the courageous commoners who lent money to get this project started in 2024, and keep it going.",
     links: [{ href: "/patrons", label: "Become a patron" }],
+  },
+  {
+    icon: HandCoins,
+    title: "Donate on Giveth",
+    text: "Give in crypto on Giveth. During Giveth's matching rounds, every donation, even a small one, also brings in money from a matching fund.",
+    links: [{ href: "https://www.giveth.io/project/commons-hub-brussels", label: "Donate on Giveth" }],
   },
   {
     icon: Megaphone,
@@ -98,7 +111,13 @@ const HORIZON: { when: string; what: ReactNode }[] = [
 const link = "text-primary underline underline-offset-2"
 
 /** /support: the ways to help the hub through 2027, from the December 2026 update to members. */
-export default function SupportPage() {
+export default async function SupportPage() {
+  const ledger = await loadDebtLedger().catch(() => null)
+  const txs = campaignMonths().flatMap(([y, m]) => {
+    const file = readTierJson<{ transactions?: CampaignTx[] } | CampaignTx[]>("public", "transactions.json", y, m)
+    return Array.isArray(file) ? file : (file?.transactions ?? [])
+  })
+  const progress = campaignProgress(ledger ?? { transactions: [] }, txs)
   return (
     <div className="mx-auto max-w-4xl px-4 pb-20 pt-28">
       <p className="text-sm font-semibold uppercase tracking-wider text-primary">Support the Commons Hub</p>
@@ -125,6 +144,7 @@ export default function SupportPage() {
             </li>
           ))}
         </ul>
+        <CampaignProgressBar progress={progress} />
         <p className="mt-5 text-sm text-muted-foreground">
           The{" "}
           <a href="https://agorabelgium.be/" target="_blank" rel="noopener noreferrer" className={link}>
@@ -163,7 +183,12 @@ export default function SupportPage() {
             <p className="text-muted-foreground">{text}</p>
             <div className="mt-auto flex flex-wrap gap-x-5 gap-y-2 pt-1">
               {links.map((l) => (
-                <a key={l.href} href={l.href} className="group inline-flex items-center gap-1 font-medium text-primary">
+                <a
+                  key={l.href}
+                  href={l.href}
+                  {...(l.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                  className="group inline-flex items-center gap-1 font-medium text-primary"
+                >
                   {l.label}
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
                 </a>
