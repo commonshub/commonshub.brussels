@@ -287,7 +287,11 @@
         "icon": "/images/collectives/genesis.png"
       },
       "brusselspay": {
-        "name": "Brussels Pay"
+        "name": "Brussels Pay",
+        "closed": {
+          "date": "2025-05-20",
+          "surplusTo": "commonshub"
+        }
       },
       "eurb": {
         "name": "EURb reserve"

@@ -12,6 +12,9 @@ import { collectiveLabel, reportCategoryFor } from "@/lib/reports";
 import { augmentTransaction } from "@/lib/transactions";
 import { eur, signedEur, shortDate, tokens } from "../format";
 
+/** "20 May 2025" from "2025-05-20". */
+const closingDate = (date: string) => shortDate(Date.parse(`${date}T12:00:00Z`) / 1000);
+
 // Read from the dataset at request time; never prerendered.
 export const dynamic = "force-dynamic";
 
@@ -84,6 +87,34 @@ export default async function CollectivePage({ params }: PageProps) {
             <div className={`text-4xl font-bold tabular-nums ${summary.balance < 0 ? "text-red-600" : ""}`}>
               {signedEur(summary.balance)}
             </div>
+            {summary.closed && (
+              <p className="text-sm text-muted-foreground">
+                Closed on {closingDate(summary.closed.date)}. What it held then,{" "}
+                {eur(Math.abs(summary.closed.amount))}
+                {summary.closed.amount < 0 ? " short, was covered by " : ", went to "}
+                <Link href={`/collectives/${encodeURIComponent(summary.closed.to)}`} className="underline underline-offset-2">
+                  {collectiveLabel(summary.closed.to)}
+                </Link>
+                , as the surplus of a finished project does.
+              </p>
+            )}
+            {summary.received?.some((t) => t.amount) && (
+              <p className="text-sm text-muted-foreground">
+                Includes what closed collectives handed over:{" "}
+                {summary.received
+                  .filter((t) => t.amount)
+                  .map((t, i) => (
+                    <span key={t.from}>
+                      {i > 0 ? ", " : ""}
+                      <Link href={`/collectives/${encodeURIComponent(t.from)}`} className="underline underline-offset-2">
+                        {collectiveLabel(t.from)}
+                      </Link>{" "}
+                      {signedEur(t.amount)} on {closingDate(t.date)}
+                    </span>
+                  ))}
+                .
+              </p>
+            )}
             {isHost && (
               <p className="text-sm text-muted-foreground">
                 Not a bank balance: the host's opening balances and the money it holds for others are not tagged.
