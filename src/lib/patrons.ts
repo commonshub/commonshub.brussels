@@ -16,7 +16,7 @@ export const PATRON_TIERS = [10_000, 5_000, 2_000] as const
 export type PatronTier = (typeof PATRON_TIERS)[number]
 
 /** How the ledger marks money lent to the hub: "Initial funding" in 2024, "Interest-free loan" since. */
-const LOAN = /^(initial funding|interest-free loan)\b/i
+export const LOAN = /^(initial funding|interest-free loan)\b/i
 
 export interface PatronProfile {
   /** The name to show, when it is not the ledger's. */
