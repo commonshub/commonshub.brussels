@@ -9,13 +9,15 @@
  * when it is named like a current member organisation, or its email address pays a membership.
  */
 
-import { isMemberEmail } from "./member-activation"
 import { readMembers } from "./member-plan"
 import { memberIdForEmail } from "./membership"
-import { membershipStanding } from "./membership-standing"
 import type { Member } from "@/types/members"
 
 const CURRENT: Member["status"][] = ["active", "trialing", "grace", "past_due"]
+
+/** Whether this address pays a current membership, or is a member organisation's contact (as lib/member-activation's isMemberEmail, without its Discord imports). */
+const isMemberEmail = (hash: string | null, members: Member[]) =>
+  !!hash && members.some((m) => CURRENT.includes(m.status) && (m.accounts?.emailHash === hash || !!m.accounts?.contactEmailHashes?.includes(hash)))
 
 /** "Steward-Owned asbl." → "steward owned": case, accents, punctuation and legal forms ignored. */
 export function orgKey(name: string | null | undefined): string {
@@ -33,6 +35,8 @@ export function orgKey(name: string | null | undefined): string {
 export async function personPaysMemberPrice(email: string | null | undefined, members = readMembers() ?? []): Promise<boolean> {
   if (!email) return false
   if (isMemberEmail(memberIdForEmail(email), members)) return true
+  // Loaded when needed: it brings the applications store (and nostr) with it.
+  const { membershipStanding } = await import("./membership-standing")
   const standing = await membershipStanding({ email }).catch(() => null)
   return standing?.state === "member"
 }
