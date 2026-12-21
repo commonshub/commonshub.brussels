@@ -286,7 +286,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
           ? await post("subscribecowork", { org: target, pay: method, period })
           : mode === "cowork-me"
           ? await post("paycowork", { requestId, item: coworkItem, org: target, pay: method })
-          : await post("paybook", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), org: target, pay: method, ...(isGuest ? { guestName, guestEmail } : {}), ...(bookingNotes ? { notes: bookingNotes } : {}) })
+          : await post("paybook", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), org: target, pay: method, ...(isGuest ? { guestName, guestEmail } : {}), ...(bookingNotes ? { notes: bookingNotes } : {}), ...(mode === "room" && extras.length ? { options: extras.join(", ") } : {}) })
       if (r.checkoutUrl) {
         window.location.href = r.checkoutUrl
         return
@@ -345,7 +345,7 @@ function BookingFlow({ mode, onClose, prefill }: { mode: Mode; onClose: () => vo
         const r = await post("guestpass", { requestId, length, start: brusselsIso(date, time), guestName, guestEmail })
         setDone({ kind: "guest", guest: r.guest, emailed: r.emailed, passUrl: r.passUrl, when: whenText(r.start, r.end), price: r.price, balanceAfter: r.balanceAfter })
       } else {
-        const r = await post("book", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), ...(isGuest ? { guestName, guestEmail } : {}), ...(bookingNotes ? { notes: bookingNotes } : {}) })
+        const r = await post("book", { requestId, room, start: brusselsIso(date, time), end: brusselsIso(date, endTime), title: title || (isGuest ? `${guestName}'s meeting` : "Meeting"), ...(isGuest ? { guestName, guestEmail } : {}), ...(bookingNotes ? { notes: bookingNotes } : {}), ...(mode === "room" && extras.length ? { options: extras.join(", ") } : {}) })
         setDone(
           isGuest
             ? { kind: "guest", guest: r.guest?.name ?? guestName, emailed: r.guest?.emailed ?? null, passUrl: r.guest?.passUrl, when: `${r.room.name}, ${whenText(r.start, r.end)}`, price: r.price, balanceAfter: r.balanceAfter }

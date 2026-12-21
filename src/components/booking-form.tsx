@@ -22,7 +22,7 @@ interface BookingFormProps {
 // Rooms with a price can be booked.
 const bookableRooms = roomsData.rooms.filter((room) => room.pricePerHour > 0 || room.tokensPerHour > 0);
 
-const EXTRA_KEYS: Record<string, string> = { Projector: "projector", Whiteboard: "whiteboard", "Facilitation kit": "facilitationKit", "Coffee & tea": "coffeeTea", Snacks: "snacks" };
+const EXTRA_KEYS: Record<string, string> = { Projector: "projector", Whiteboard: "whiteboard", "Facilitation kit": "facilitationKit", "Coffee & tea": "coffeeTea", Snacks: "snacks", Catering: "catering" };
 
 const fmtEur = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR" }).format(n);
 

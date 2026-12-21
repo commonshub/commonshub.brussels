@@ -3,6 +3,7 @@ import Stripe from "stripe"
 
 import { auth } from "@/auth"
 import { isMember } from "@/lib/admin-check"
+import { orgPaysMemberPrice, personPaysMemberPrice } from "@/lib/member-price"
 import { type BotInvoice, checkoutParams } from "@/lib/invoice-payment"
 import { publicOrigin } from "@/lib/public-origin"
 import { ALLOWED_FIELDS, type BotEndpoint, type BotIdentity, botIdentity, callTokenBot, isTestIdentity, pickFields } from "@/lib/token-bot"
@@ -34,7 +35,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   if (!who || (typeof who === "string" && !(await isMember()))) return NextResponse.json({ ok: false, error: "Members only" }, { status: 403 })
   const body = ((await request.json().catch(() => ({}))) ?? {}) as Record<string, unknown>
   if (action === "payinvoice") return payInvoice(request, who, test, Number(body.invoiceId))
-  const answer = await callTokenBot(action as BotEndpoint, who, pickFields(action, body))
+  const fields = pickFields(action, body)
+  if (PRICED.has(action) && (await paysMemberPrice(who, session?.user?.email, fields.org))) fields.memberPrice = true
+  const answer = await callTokenBot(action as BotEndpoint, who, fields)
 
   const invoice = (answer.body as { invoice?: BotInvoice }).invoice
   if ((action === "paybook" || action === "paycowork" || action === "subscribecowork") && answer.body.ok && body.pay === "card" && invoice) {
@@ -51,6 +54,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     }
   }
   return NextResponse.json(answer.body, { status: answer.status })
+}
+
+/** The answers with a price in them, and the payments. */
+const PRICED = new Set(["options", "availability", "paybook", "paycowork"])
+
+/**
+ * Whether the member price applies where the bot can't tell (lib/member-price.ts): someone signed
+ * in by email who is a member or a member organisation's contact, or a booking invoiced to a member
+ * organisation. The bot already gives it to Discord members and test users.
+ */
+async function paysMemberPrice(who: BotIdentity, email: string | null | undefined, org: unknown): Promise<boolean> {
+  if (typeof who === "string" || isTestIdentity(who)) return false
+  if (await personPaysMemberPrice(email)) return true
+  const id = Number(org)
+  if (!Number.isInteger(id) || id <= 0) return false
+  const orgs = await callTokenBot("orgs", who).catch(() => null)
+  const list = orgs?.body.ok ? ((orgs.body as { orgs?: Array<{ id: number; name?: string; email?: string | null }> }).orgs ?? []) : []
+  return orgPaysMemberPrice(list.find((o) => o.id === id))
 }
 
 /**

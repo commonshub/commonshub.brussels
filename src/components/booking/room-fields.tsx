@@ -6,13 +6,14 @@ import { Loader2 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { todayInBrussels } from "@/lib/hub-booking"
+import { CATERING_NOTE, ROOM_OPTIONS } from "@/lib/room-options"
 
 /**
  * The pieces of a room booking form, shared by the member booking (dashboard, /book signed in)
  * and the guest request (/book): when, which room is free, options, notes.
  */
 
-export const ROOM_OPTIONS = ["Projector", "Whiteboard", "Facilitation kit", "Coffee & tea", "Snacks"] as const
+export { ROOM_OPTIONS, STEWARD_OPTIONS, needsSteward, CATERING_NOTE } from "@/lib/room-options"
 export const DURATIONS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 export const hoursText = (h: number) => (h === 0.5 ? "30 min" : `${h} hour${h === 1 ? "" : "s"}`)
 
@@ -132,6 +133,7 @@ export function RoomExtras({ extras, onExtras, isPrivate, onPrivate }: { extras:
           Private event (not on the public calendar)
         </label>
       </div>
+      {extras.includes("Catering") && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm text-foreground">{CATERING_NOTE}</p>}
       <p className="text-xs text-muted-foreground">The options you select are charged separately, based on the number of people.</p>
     </fieldset>
   )

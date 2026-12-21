@@ -3,6 +3,7 @@
  * as a test user and pays with Stripe's sandbox key, never the live one.
  */
 const session: { user: Record<string, unknown> } = { user: {} }
+jest.mock("@/lib/membership-standing", () => ({ membershipStanding: async () => ({ state: "none" }) }))
 jest.mock("@/auth", () => ({ auth: async () => session }))
 jest.mock("@/lib/admin-check", () => ({ isMember: async () => false }))
 const stripeKeys: string[] = []

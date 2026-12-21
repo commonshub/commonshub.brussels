@@ -90,7 +90,7 @@ export const ALLOWED_FIELDS: Record<string, string[]> = {
   availability: ["room", "start", "end", "org"],
   cowork: ["requestId", "item"],
   guestpass: ["requestId", "length", "start", "guestName", "guestEmail"],
-  book: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "notes"],
+  book: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "notes", "options"],
   // Paying in euros: who to invoice (the bot keeps a member's organisations in Odoo), then the invoice.
   orgs: [],
   org: ["id", "name", "vat", "email", "street", "zip", "city", "country", "billing", "billingstreet", "billingzip", "billingcity", "billingcountry", "lang"],
@@ -98,7 +98,7 @@ export const ALLOWED_FIELDS: Record<string, string[]> = {
   // Someone to book for (a person, with their organisation or not), and the organisations in Odoo to pick from.
   partner: ["name", "email", "orgId", "orgName", "vat", "street", "zip", "city", "country"],
   companies: ["q"],
-  paybook: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "org", "notes"],
+  paybook: ["requestId", "room", "start", "end", "title", "guestName", "guestEmail", "org", "notes", "options"],
   paycowork: ["requestId", "item", "org"],
   subscribecowork: ["org", "pay", "period"],
   unpaid: [],

@@ -10,6 +10,8 @@ import { isMember } from "@/lib/admin-check";
 import { checkBookingCode, sendBookingCode } from "@/lib/booking-code";
 import { isEmail } from "@/lib/membership-application";
 import { normalizeEmail } from "@/lib/partner-email";
+import { bookingRequestEmail, HUB_EMAIL } from "@/lib/booking-request-email";
+import { CATERING_NOTE, needsSteward } from "@/lib/room-options";
 
 const roomNames: Record<string, string> = {
   mush: "Mush Room",
@@ -39,6 +41,7 @@ export async function POST(request: Request) {
       facilitationKit,
       coffeeTea,
       snacks,
+      catering,
       isPrivate,
       additionalNotes,
     } = data;
@@ -86,91 +89,33 @@ export async function POST(request: Request) {
     const options = [
       projector && "Projector",
       whiteboard && "Whiteboard",
-      facilitationKit && "Facilitation kit (post-its, pens, flipchart)",
-      coffeeTea && "Coffee/Tea",
+      facilitationKit && "Facilitation kit",
+      coffeeTea && "Coffee & tea",
       snacks && "Snacks",
-    ].filter(Boolean);
+      catering && "Catering",
+    ].filter((o): o is string => typeof o === "string");
 
-    // Email to Commons Hub
-    await resend.emails.send({
-      from: fromSubmitter(name),
-      to: ["hello@commonshub.brussels"],
-      replyTo: formatAddress(name, email),
-      subject: `${isPrivate ? "[PRIVATE] " : ""}New Booking Request: ${roomName} - ${name}`,
-      html: `
-        <h2>New Booking Request</h2>
-        ${isPrivate ? '<p style="color: #c53030; font-weight: bold;">⚠️ This is a PRIVATE request - to be handled by paid staff</p>' : '<p style="color: #2f855a;">This is a public request - can be picked up by community members</p>'}
-        
-        <h3>Contact Details</h3>
-        <ul>
-          <li><strong>Name:</strong> ${name}</li>
-          <li><strong>Email:</strong> ${email}</li>
-          ${organisation ? `<li><strong>Organisation:</strong> ${organisation}</li>` : ""}
-        </ul>
-        
-        <h3>Booking Details</h3>
-        <ul>
-          <li><strong>Room:</strong> ${roomName}</li>
-          <li><strong>Number of People:</strong> ${numberOfPeople}</li>
-          <li><strong>Date & Time:</strong> ${formattedDate}</li>
-          <li><strong>Duration:</strong> ${duration} hour(s)</li>
-        </ul>
-        
-        ${
-          options.length > 0
-            ? `
-        <h3>Options Requested</h3>
-        <ul>
-          ${options.map((opt) => `<li>${opt}</li>`).join("")}
-        </ul>
-        `
-            : ""
-        }
-        
-        ${
-          additionalNotes
-            ? `
-        <h3>Additional Notes</h3>
-        <p>${additionalNotes}</p>
-        `
-            : ""
-        }
-      `,
+    // One email: the confirmation to them, hello@ in cc, so the team answers in the same thread.
+    const mail = bookingRequestEmail({
+      name: String(name ?? ""),
+      email: String(email ?? ""),
+      organisation: organisation ? String(organisation) : undefined,
+      roomName,
+      when: formattedDate,
+      duration: Number(duration),
+      people: numberOfPeople,
+      options,
+      isPrivate: !!isPrivate,
+      notes: additionalNotes ? String(additionalNotes).slice(0, 2000) : undefined,
     });
-
-    // Confirmation email to the requester
     await resend.emails.send({
       from: fromSite(),
       to: [formatAddress(name, email)],
-      subject: `Booking Request Received - ${roomName}`,
-      html: `
-        <h2>Thank you for your booking request!</h2>
-        <p>Hi ${name},</p>
-        <p>We have received your booking request for the <strong>${roomName}</strong> at Commons Hub Brussels.</p>
-        
-        <h3>Your Booking Details</h3>
-        <ul>
-          <li><strong>Room:</strong> ${roomName}</li>
-          <li><strong>Number of People:</strong> ${numberOfPeople}</li>
-          <li><strong>Date & Time:</strong> ${formattedDate}</li>
-          <li><strong>Duration:</strong> ${duration} hour(s)</li>
-        </ul>
-        
-        ${
-          options.length > 0
-            ? `
-        <h3>Options Requested</h3>
-        <ul>
-          ${options.map((opt) => `<li>${opt}</li>`).join("")}
-        </ul>
-        `
-            : ""
-        }
-        
-        <p>We will review your request and get back to you shortly to confirm your booking.</p>
-        
-        <p>Best regards,<br>The Commons Hub Brussels Team</p>
-      `,
+      cc: [HUB_EMAIL],
+      replyTo: HUB_EMAIL,
+      subject: `${isPrivate ? "[PRIVATE] " : ""}${mail.subject}`,
+      html: mail.html,
+      text: mail.text,
     });
 
     // Format date concisely for thread title (e.g., "Feb 15")
@@ -191,7 +136,7 @@ ${isPrivate ? "🔒 **PRIVATE** - to be handled by paid staff" : "🌐 Public re
 **People:** ${numberOfPeople}
 **Date:** ${formattedDate}
 **Duration:** ${duration} hour(s)
-${options.length > 0 ? `**Options:** ${options.join(", ")}` : ""}
+${options.length > 0 ? `**Options:** ${options.join(", ")}` : ""}${needsSteward(options) ? `\n🙋 **Steward needed** (${options.join(", ")})` : ""}${options.includes("Catering") ? `\n🍽️ Catering: ${CATERING_NOTE.replace("We will", "we need to")}` : ""}
 ${additionalNotes ? `**Notes:** ${additionalNotes}` : ""}`;
 
     await createDiscordThread(
