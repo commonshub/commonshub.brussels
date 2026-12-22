@@ -55,6 +55,7 @@ export default async function CollectivesPage() {
                     <Link href={`/collectives/${encodeURIComponent(c.key)}`} className="text-primary underline-offset-2 group-hover:underline">
                       {c.label}
                     </Link>
+                    {c.closed && <span className="ml-2 text-xs font-normal text-muted-foreground">closed</span>}
                   </TableCell>
                   <TableCell className={`text-right tabular-nums ${c.balance < 0 ? "text-red-600" : ""}`}>{signedEur(c.balance)}</TableCell>
                   <TableCell className="text-right tabular-nums text-green-600">{eur(c.income)}</TableCell>
