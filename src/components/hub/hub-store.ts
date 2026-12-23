@@ -42,6 +42,8 @@ const INBOX_CAP = 3000
 /** Waits between tries, then every five minutes: an event is never dropped. */
 const BACKOFF_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 const RECENT_MS = 3 * 60_000
+/** How often the whole list is read again from the site: what this device missed (asleep, a relay down) comes back. */
+const RESYNC_MS = 60_000
 
 const read = <T,>(key: string, fallback: T): T => {
   try {
@@ -82,7 +84,8 @@ export class HubStore {
     this.outbox = read<OutboxItem[]>(OUTBOX_KEY, [])
     const kept = read<SignedEvent[]>(INBOX_KEY, [])
     this.inbox = new Map(kept.map((e) => [e.id, e]))
-    this.ready = kept.length > 0
+    // Kept from before, it may have missed things since: shown at once only offline, else as soon as the list is read again.
+    this.ready = kept.length > 0 && !this.online
     this.snap = this.build()
   }
 
@@ -126,6 +129,7 @@ export class HubStore {
   /** Sign and keep it to send: on the screen at once, on the relays when they answer. */
   queue(template: Template, relays: string[], meta?: Presence): SignedEvent {
     const event = finalizeEvent(template, this.sk) as SignedEvent
+    if (this.inbox.size) this.ready = true
     this.outbox = [...this.outbox, { event, relays, attempts: 0, nextAt: 0, ...(meta ? { meta } : {}) }]
     this.persist()
     this.changed()
@@ -205,7 +209,14 @@ export class HubStore {
     const onOffline = () => ((this.online = false), this.changed())
     window.addEventListener("online", onOnline)
     window.addEventListener("offline", onOffline)
+    // Back to this tab (or the laptop woke up): the relays' connections may be gone.
+    const onShow = () => {
+      if (document.visibilityState === "visible") this.listen()
+    }
+    document.addEventListener("visibilitychange", onShow)
+    this.stopFns.push(() => document.removeEventListener("visibilitychange", onShow))
     this.timer = setInterval(() => {
+      if (this.online && document.visibilityState === "visible" && Date.now() - this.syncedAt > RESYNC_MS) void this.resync()
       // Recent ones age out of the screen's "just sent" even with nothing else happening.
       if (this.recent.length) this.changed()
       void this.flush()
@@ -215,27 +226,31 @@ export class HubStore {
     void this.flush()
   }
 
+  private syncedAt = 0
+  /** The whole list as the site read it from the relays, in one request. */
+  private async resync(): Promise<void> {
+    if (!TASKLIST_ID || typeof fetch === "undefined") return
+    this.syncedAt = Date.now()
+    try {
+      const d = (await (await fetch("/api/hub/events", { cache: "no-store" })).json()) as { events?: SignedEvent[] }
+      if (!d.events?.length) return
+      this.receive(d.events)
+      this.setReady()
+    } catch {}
+  }
+
   private sub: { close: () => void } | null = null
   private listen() {
     if (!TASKLIST_ID || !this.online) return
-    // A first copy from the site in one request (a new device), while the relays answer.
-    if (!this.inbox.size && typeof fetch !== "undefined")
-      fetch("/api/hub/events", { cache: "no-store" })
-        .then((r) => r.json())
-        .then((d: { events?: SignedEvent[] }) => {
-          if (!d.events?.length) return
-          this.receive(d.events)
-          this.setReady()
-        })
-        .catch(() => {})
+    void this.resync()
     this.sub?.close()
-    const newest = Math.max(0, ...[...this.inbox.values()].map((e) => e.created_at))
     const batch: SignedEvent[] = []
     let flushBatch: ReturnType<typeof setTimeout> | null = null
     this.sub = this.getPool().subscribeMany(
       TASKLIST_RELAYS,
-      // From a little before the newest event kept here: the rest is already here.
-      [{ kinds: TASK_KINDS, "#t": [TASKLIST_ID], ...(newest ? { since: newest - 3600 } : { limit: 1000 }) }] as unknown as Parameters<SimplePool["subscribeMany"]>[1],
+      // All of it, never "since the newest kept here": an event missed before that one would never come back,
+      // and two people would see two different lists.
+      [{ kinds: TASK_KINDS, "#t": [TASKLIST_ID], limit: 1000 }] as unknown as Parameters<SimplePool["subscribeMany"]>[1],
       {
         onevent: (e) => {
           batch.push(e as SignedEvent)

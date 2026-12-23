@@ -68,9 +68,13 @@ export function foldTasks(events: SignedEvent[], listId = TASKLIST_ID, opts: { t
       if (action === "claim") Object.assign(task, { assignee: who, assigneeKey: e.pubkey, assigneeDiscordId: discordOf(e) })
       else if (action === "unclaim" && (task.assigneeKey === e.pubkey || trusted.has(e.pubkey))) Object.assign(task, { assignee: undefined, assigneeKey: undefined, assigneeDiscordId: undefined })
       else if (action === "done") {
-        if (!task.done) Object.assign(task, { done: true, doneAt: e.created_at * 1000, doneBy: [] })
-        if (!task.doneBy.includes(who)) task.doneBy.push(who)
-      } else if (action === "undone") Object.assign(task, { done: false, doneAt: undefined, doneBy: [] })
+        if (!task.done) Object.assign(task, { done: true, doneAt: e.created_at * 1000, doneBy: [], donePeople: [] })
+        if (!task.doneBy.includes(who)) {
+          const discordId = discordOf(e)
+          task.doneBy.push(who)
+          ;(task.donePeople ??= []).push({ name: who, ...(discordId ? { discordId } : {}) })
+        }
+      } else if (action === "undone") Object.assign(task, { done: false, doneAt: undefined, doneBy: [], donePeople: undefined })
       else if (action === "delete" && (e.pubkey === task.creatorKey || trusted.has(e.pubkey))) task.deleted = true
     } else if (e.kind === KIND_COMMENT) {
       const task = tasks.get(tag(e, "e") ?? "")

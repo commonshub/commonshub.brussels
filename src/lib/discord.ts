@@ -63,7 +63,9 @@ export async function discordFetch(endpoint: string, options: RequestInit = {}):
   const method = options.method || "GET"
 
   const cacheKey = getCacheKey(endpoint, method)
-  if (method === "GET") {
+  // `cache: "no-store"`: what Discord says now, not this hour's copy.
+  const cacheable = method === "GET" && options.cache !== "no-store"
+  if (cacheable) {
     const cachedData = getCachedResponse(cacheKey)
     if (cachedData !== null) {
       // Return a mock Response with cached data
@@ -108,7 +110,7 @@ export async function discordFetch(endpoint: string, options: RequestInit = {}):
 
     console.log(`[v2] Discord API call #${callId}: ${response.status} ${response.statusText}`)
 
-    if (method === "GET" && response.ok) {
+    if (cacheable && response.ok) {
       const clonedResponse = response.clone()
       const data = await clonedResponse.json()
       setCachedResponse(cacheKey, data)

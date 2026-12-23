@@ -13,6 +13,7 @@ import { auth } from "@/auth";
 import { isMember } from "@/lib/admin-check";
 import { lookupMember } from "@/lib/day-data";
 import { discordProfileUrl } from "@/lib/door-today";
+import { findMemberByUsername } from "@/lib/view-as";
 import { tierDir } from "@/lib/data-paths";
 import { SignInPrompt } from "@/components/day/sign-in-prompt";
 import { listPages } from "@/lib/member-pages";
@@ -172,10 +173,15 @@ export default async function MemberProfilePage({ params }: MemberPageProps) {
   const { username } = await params;
   const viewerIsMember = await isMember();
   // Signed in with Discord (not themselves): a button to message them there.
-  const viewerDiscordId = (await auth())?.user?.discordId;
+  const viewer = (await auth())?.user;
+  const viewerDiscordId = viewer?.discordId;
   const data = viewerIsMember ? getMemberData(username) : null;
-  // A member with no profile yet (no contribution), by Discord id: for members only, from Discord.
-  const byId = !data && viewerIsMember && /^\d{5,25}$/.test(username) ? await lookupMember(username) : null;
+  // A member with no profile yet (chb writes one with their first contribution), by Discord id or
+  // username: for members only, from Discord. Your own never depends on it: the menu links to it.
+  const isMe = !!viewerDiscordId && viewer?.username?.toLowerCase() === username.toLowerCase();
+  const own = isMe ? { id: viewerDiscordId!, username: viewer!.username!, name: viewer!.name || viewer!.username!, avatar: viewer!.avatar ? `https://cdn.discordapp.com/avatars/${viewerDiscordId}/${viewer!.avatar}.png?size=256` : undefined } : null;
+  const discordId = data || !viewerIsMember ? null : /^\d{5,25}$/.test(username) ? username : isMe ? viewerDiscordId! : ((await findMemberByUsername(username).catch(() => null))?.discordId ?? null);
+  const byId = (discordId ? await lookupMember(discordId) : null) ?? own;
   const publicMember = data?.member ?? getPublicMember(username) ?? (byId ? { id: byId.id, username: byId.username ?? byId.id, displayName: byId.name, avatar: byId.avatar ?? null, contributionCount: 0, joinedAt: null } : null);
 
   if (!publicMember) {

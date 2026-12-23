@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 
 import settings from "@/settings/settings.json"
 import { isDiscordConfigured, sendMessage } from "@/lib/discord"
+import { contributionsChanged } from "@/lib/hub-contributions"
 import { hubAccess, peopleFrom, personFrom } from "@/lib/hub-access"
 import { andList, type HubPerson } from "@/lib/hub-types"
 
@@ -20,7 +21,8 @@ const mention = (p: HubPerson) => (p.discordId ? `<@${p.discordId}>` : p.name)
 
 /**
  * What "Today at the Commons Hub" can't do as a nostr event: thanking someone (#praise on
- * Discord). Checking in, the todos and their comments are signed on the device itself
+ * Discord), and saying that todos were done or undone, so #contributions says so
+ * (lib/hub-contributions). Checking in, the todos and their comments are signed on the device itself
  * (components/hub/hub-store), never here.
  *
  * From the hub's paired tablet, for whoever is standing there; for a member signed in on
@@ -55,6 +57,12 @@ export async function POST(request: Request) {
         const what = message ? ` ${/^for\b/i.test(message) ? message : `for ${message.replace(/^[a-z]/, (c) => c.toLowerCase())}`}` : ""
         const line = `Thank you ${andList(to.map(mention))}${what}!${from ? ` From ${mention(from)}` : ""}, at the hub today.`
         await sendMessage(settings.discord.channels.praise, line)
+        return NextResponse.json({ ok: true })
+      }
+      case "todos": {
+        // Todos marked done or undone on the device (signed there): #contributions follows, once the time to undo has passed.
+        const ids = Array.isArray(body.done) ? body.done.filter((x): x is string => typeof x === "string" && /^[0-9a-f]{64}$/.test(x)).slice(0, 10) : []
+        contributionsChanged(ids)
         return NextResponse.json({ ok: true })
       }
       default:
