@@ -5,10 +5,11 @@ import { Logo } from "./logo";
 import { Button } from "@/components/ui/button";
 import { AuthButton } from "@/components/auth-button";
 import { NostrOutboxBadge } from "@/components/nostr-outbox-badge";
-import { Menu, X, LogOut, Coins } from "lucide-react";
+import { ArrowLeft, Menu, X, LogOut, Coins } from "lucide-react";
 import { useState } from "react";
-import { useSession, signOut } from "next-auth/react";
+import { signOut } from "next-auth/react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { avatarUrlOf, useShownUser } from "@/hooks/use-shown-user";
 import { useTokenBalance } from "@/hooks/use-token-balance";
 import { getDisplayRoles } from "@/lib/roles";
 import { SignInDialog } from "@/components/sign-in-dialog";
@@ -16,11 +17,11 @@ import { SignInDialog } from "@/components/sign-in-dialog";
 export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
-  const { data: session } = useSession();
+  const { user, viewing } = useShownUser();
   const { balance } = useTokenBalance();
 
   // Get filtered roles to display
-  const displayRoles = getDisplayRoles(session?.user?.roleDetails || []);
+  const displayRoles = getDisplayRoles(user?.roleDetails || []);
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-md border-b border-border">
@@ -150,35 +151,31 @@ export function Header() {
               </Button>
 
               {/* Auth section for mobile */}
-              {session?.user ? (
+              {user ? (
                 <div className="flex flex-col gap-3 pt-2">
                   <Link
-                    href={session.user.discordId ? `/members/${session.user.username}` : "#"}
+                    href={user.discordId ? `/members/${user.username}` : "#"}
                     className="flex items-center gap-3 p-3 rounded-lg bg-muted hover:bg-accent transition-colors"
                     onClick={() => setMobileMenuOpen(false)}
                   >
                     <Avatar className="w-10 h-10">
                       <AvatarImage
-                        src={
-                          session.user.avatar
-                            ? `https://cdn.discordapp.com/avatars/${session.user.discordId}/${session.user.avatar}.png`
-                            : undefined
-                        }
+                        src={avatarUrlOf(user)}
                       />
                       <AvatarFallback className="bg-primary text-primary-foreground">
-                        {session.user.username?.charAt(0).toUpperCase() || "U"}
+                        {user.username?.charAt(0).toUpperCase() || "U"}
                       </AvatarFallback>
                     </Avatar>
                     <div className="flex-1 min-w-0 space-y-1">
                       <p className="font-medium text-sm truncate">
-                        {session.user.username || session.user.name}
+                        {user.username || user.name}
                       </p>
-                      {!session.user.discordId && session.user.email && (
-                        <p className="text-xs text-muted-foreground truncate">{session.user.email}</p>
+                      {!user.discordId && user.email && (
+                        <p className="text-xs text-muted-foreground truncate">{user.email}</p>
                       )}
 
                       {/* Token balance */}
-                      {session.user.discordId && <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {user.discordId && <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Coins className="w-3.5 h-3.5" />
                         <span>
                           {balance !== null ? `${balance} tokens` : "..."}
@@ -200,14 +197,23 @@ export function Header() {
                       )}
                     </div>
                   </Link>
-                  <Button
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => signOut()}
-                  >
-                    <LogOut className="w-4 h-4 mr-2" />
-                    Sign out
-                  </Button>
+                  {viewing ? (
+                    <Button variant="outline" asChild className="w-full">
+                      <Link href="/" onClick={() => setMobileMenuOpen(false)}>
+                        <ArrowLeft className="w-4 h-4 mr-2" />
+                        Back to mine
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => signOut()}
+                    >
+                      <LogOut className="w-4 h-4 mr-2" />
+                      Sign out
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <Button

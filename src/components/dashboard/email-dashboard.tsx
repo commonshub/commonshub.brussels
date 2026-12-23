@@ -5,6 +5,7 @@ import { ArrowRight, CalendarDays, Eye, Presentation } from "lucide-react"
 import { ActionToggle } from "@/components/dashboard/action-toggle"
 import { HubBookingButton } from "@/components/dashboard/hub-booking"
 
+import { ViewingAs } from "@/hooks/use-shown-user"
 import { CoworkBox } from "@/components/dashboard/cowork-box"
 import { LinkDiscordCard } from "@/components/dashboard/link-discord"
 import { HubAccess, lockedReason } from "@/components/dashboard/hub-access"
@@ -35,6 +36,7 @@ export async function EmailDashboard({ email, name, paid, linked, viewAs }: { em
   const shown = (known && (answer!.body as { me?: { name?: string } }).me?.name) || name || email
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10 pt-10 sm:px-6">
+      {viewAs && <ViewingAs name={shown} username={shown} email={email} />}
       {viewAs && (
         <div className="mb-6 flex items-start gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
           <Eye className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
