@@ -43,10 +43,10 @@ const mine: NostrEvent[] = []
 const FRESH_MS = 10_000
 
 /** Every event of the hub's list, merged from all its relays. */
-export async function listEvents(): Promise<NostrEvent[]> {
+export async function listEvents(opts: { fresh?: boolean } = {}): Promise<NostrEvent[]> {
   if (!TASKLIST_ID) return []
-  if (!cache || Date.now() - cache.at > FRESH_MS) {
-    const events = await getPool().querySync(TASKLIST_RELAYS, { kinds: [KIND_TASK, KIND_ACTION, KIND_LIST_NAME, KIND_COMMENT], "#t": [TASKLIST_ID], limit: 500 }, { maxWait: 3000 })
+  if (!cache || opts.fresh || Date.now() - cache.at > FRESH_MS) {
+    const events = await getPool().querySync(TASKLIST_RELAYS, { kinds: [KIND_TASK, KIND_ACTION, KIND_LIST_NAME, KIND_COMMENT], "#t": [TASKLIST_ID], limit: 1000 }, { maxWait: 3000 })
     cache = { at: Date.now(), events }
   }
   const byId = new Map([...cache.events, ...mine].map((e) => [e.id, e]))

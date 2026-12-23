@@ -27,6 +27,9 @@ export async function register() {
   setInterval(onboardTransfers, 60 * 60_000)
   if (!process.env.DISCORD_BOT_TOKEN) return
   const { remindUnpaid, remindVouches, syncReactionVouches } = await import("./lib/membership-applications-store")
+  // Todos done at the hub, told in #contributions: also those a device sent late (it was offline).
+  const { syncContributions } = await import("./lib/hub-contributions")
+  setInterval(() => void syncContributions(), 5 * 60_000)
   let running = false
   setInterval(() => {
     if (running) return

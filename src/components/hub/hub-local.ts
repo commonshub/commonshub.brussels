@@ -15,7 +15,7 @@ export function withLocal(served: HubToday, local: HubSnapshot, myDiscordId?: st
     const trusted = new Set([...(served.trustedKeys ?? []), ...(local.pubkey ? [local.pubkey] : [])])
     const hidden = new Set(served.hiddenTaskIds ?? [])
     const tasks = foldTasks(local.tasks, TASKLIST_ID, { trusted }).tasks
-    const mine = (t: (typeof tasks)[number]) => isMine(t, { myTaskKey: served.myTaskKey, discordId: myDiscordId, deviceKey: local.pubkey })
+    const mine = (t: (typeof tasks)[number]) => isMine(t, { myTaskKey: served.myTaskKey, discordId: myDiscordId, ...(served.me ? { deviceKey: local.pubkey } : {}) })
     data = {
       ...data,
       todos: orderTodos(tasks.filter((t) => !t.done && !hidden.has(t.id)), mine),

@@ -12,7 +12,7 @@ import { hubStore, useHubStore } from "@/components/hub/hub-store"
 import { withLocal } from "@/components/hub/hub-local"
 import { dayKey } from "@/lib/events-board-format"
 import { actionTemplate, commentTemplate, COMMUNITY_RELAYS, presenceTemplate, taskTemplate, TASKLIST_RELAYS, type CheckIn, type Template } from "@/lib/hub-events"
-import { andList, isMine, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
+import { andList, isMine, orderTodos, personKey, type HubEvent, type HubPerson, type HubShift, type HubTask, type HubToday, type HubUpcoming, type HubVisitor } from "@/lib/hub-types"
 
 /**
  * "Today at the Commons Hub": who is in the space, what is on, who is on
@@ -381,12 +381,16 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
 
 // ── what people do here: signed on this device, shown at once, sent in the background ──
 
-type Toast = { text: string; action?: { label: string; onClick: () => void }; error?: boolean }
-type Say = (text: string, action?: Toast["action"], error?: boolean) => void
+type Toast = { text: string; action?: { label: string; onClick: () => void }; error?: boolean; undo?: () => void }
+type Say = (text: string, action?: Toast["action"], error?: boolean, undo?: Toast["undo"]) => void
 type HubActions = {
   add: (title: string, by: HubPerson | undefined, assignee?: HubPerson) => void
   claim: (t: HubTask, person: HubPerson, toast?: string) => void
   done: (t: HubTask, people: HubPerson[], toast: string, action?: Toast["action"]) => void
+  /** Marked done by mistake: open again. */
+  undone: (t: HubTask, by?: HubPerson) => void
+  /** Not on it after all: anyone can take it. */
+  unclaim: (t: HubTask, by?: HubPerson) => void
   comment: (t: HubTask, text: string, by?: HubPerson) => void
   remove: (t: HubTask, by?: HubPerson) => void
   contribution: (title: string, picked: HubTask | undefined, people: HubPerson[], minutes: number | null) => void
@@ -407,6 +411,11 @@ function ToastBar({ toast, className, onAction }: { toast: Toast; className: str
   return (
     <div role="status" className={`fixed inset-x-4 z-[60] mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-2xl px-5 py-4 text-center text-lg font-semibold text-white shadow-lg ${toast.error ? "bg-[#B83300]" : "bg-[#1E6B45]"} ${className}`}>
       <span>{toast.text}</span>
+      {toast.undo && (
+        <button type="button" onClick={toast.undo} className="press h-11 shrink-0 rounded-xl border-2 border-white/70 px-4 font-semibold">
+          Undo
+        </button>
+      )}
       {toast.action && (
         <button type="button" onClick={onAction} className="press h-11 shrink-0 rounded-xl border-2 border-white/70 px-4 font-semibold">
           {toast.action.label}
@@ -446,20 +455,30 @@ function TodoSheet({ task, data, mode, me, close, open, hub, markMine, mine }: {
 
       {!task.done && canAct && (
         <div className="grid grid-cols-2 gap-2">
-          {!task.assignee && (
+          {!mine && (
             <Chip selected={false} onClick={() => (me ? hub.claim(task, me) : open({ kind: "claim", task }))}>
-              I&apos;ll do it
+              {task.assignee ? "Take over" : "I'll do it"}
             </Chip>
           )}
           <Chip selected={false} onClick={() => (me ? markMine(task) : open({ kind: "done", task }))}>
             Mark as done
           </Chip>
+          {task.assignee && (
+            <Chip selected={false} onClick={() => hub.unclaim(task, me)}>
+              {mine ? "I'm not on it" : `${task.assignee} isn't on it`}
+            </Chip>
+          )}
         </div>
       )}
       {task.done && canAct && (
-        <Chip selected={false} onClick={() => open({ kind: "done", task, with: mode === "me" })}>
-          {mode === "me" ? "Did it with someone? Add them" : "Add who else did it"}
-        </Chip>
+        <div className="grid grid-cols-2 gap-2">
+          <Chip selected={false} onClick={() => open({ kind: "done", task, with: mode === "me" })}>
+            {mode === "me" ? "Did it with someone? Add them" : "Add who else did it"}
+          </Chip>
+          <Chip selected={false} onClick={() => hub.undone(task, me)}>
+            Undo: it isn&apos;t done
+          </Chip>
+        </div>
       )}
 
       <div className="flex flex-col gap-3">
@@ -594,10 +613,10 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
 
-  const say = useCallback<Say>((text, action, error) => {
-    const t: Toast = { text, action, error }
+  const say = useCallback<Say>((text, action, error, undo) => {
+    const t: Toast = { text, action, error, undo }
     setToast(t)
-    setTimeout(() => setToast((x) => (x === t ? null : x)), action || error ? 8000 : 4000)
+    setTimeout(() => setToast((x) => (x === t ? null : x)), undo ? 10_000 : action || error ? 8000 : 4000)
   }, [])
 
   /** What only the site can do (a thank-you on Discord): send it, then show the new state. */
@@ -628,14 +647,16 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       .catch(() => {})
   }, [mode, served.trusted, local.pubkey])
 
-  const isMineTask = useCallback((t: HubTask) => isMine(t, { myTaskKey: data.myTaskKey, discordId: me?.discordId, deviceKey: local.pubkey }), [data.myTaskKey, me?.discordId, local.pubkey])
+  const isMineTask = useCallback((t: HubTask) => !!me && isMine(t, { myTaskKey: data.myTaskKey, discordId: me.discordId, deviceKey: local.pubkey }), [data.myTaskKey, me, local.pubkey])
 
   const hub = useMemo<HubActions>(() => {
     const store = () => hubStore()
-    const finish = (toast: string, action?: Toast["action"], keepOpen = false) => {
-      if (!keepOpen) setSheet(null)
-      say(toast, action)
+    const finish = (toast: string, action?: Toast["action"], undo?: () => void) => {
+      setSheet(null)
+      say(toast, action, false, undo)
     }
+    /** The site tells #contributions, once the time to undo has passed (it also looks by itself: this only makes it prompt). */
+    const tellSite = (done: string[] = []) => void post("/api/hub/action", { type: "todos", done }).catch(() => {})
     const task = (template: (at: number) => Template) => store().queue(template(store().nextAt()), TASKLIST_RELAYS)
     const presence = (kind: "in" | "out", person: HubPerson) => {
       const site = data.sitePubkey
@@ -647,6 +668,11 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       store().queue(presenceTemplate(kind, dayKey(at), store().encryptTo(site, payload), store().nextAt(), nonce), COMMUNITY_RELAYS, kind === "in" ? { checkin: payload as CheckIn } : { checkout: { key, at } })
     }
     const anyone = (p?: HubPerson): HubPerson => p ?? { name: "Someone at the hub" }
+    const undone = (t: HubTask, by?: HubPerson) => {
+      task((at) => actionTemplate(t.id, "undone", anyone(by), at))
+      tellSite()
+      finish(`Undone: “${t.title}” is back on the list.`)
+    }
     return {
       add: (title, by, assignee) => {
         const e = task((at) => taskTemplate(title, anyone(by), at))
@@ -655,13 +681,23 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       },
       claim: (t, person, toast) => {
         task((at) => actionTemplate(t.id, "claim", person, at))
-        finish(toast ?? "It's yours, thank you!")
+        finish(toast ?? "It's yours, thank you!", undefined, () => {
+          // Taken over by mistake: back to who was on it (known by their Discord account), else to nobody.
+          const before = t.assignee && t.assigneeDiscordId ? { name: t.assignee, discordId: t.assigneeDiscordId } : null
+          task((at) => (before ? actionTemplate(t.id, "claim", before, at) : actionTemplate(t.id, "unclaim", person, at)))
+          finish(before ? `Back to ${before.name}.` : "Undone: anyone can take it.")
+        })
+      },
+      unclaim: (t, by) => {
+        task((at) => actionTemplate(t.id, "unclaim", anyone(by), at))
+        finish("Back on the list: anyone can take it.")
       },
       done: (t, people, toast, action) => {
         // One "done" each, so each name shows; not again for someone already in.
-        for (const p of people.filter((p) => !t.doneBy.includes(p.name))) task((at) => actionTemplate(t.id, "done", p, at))
-        finish(toast, action)
+        tellSite(people.filter((p) => !t.doneBy.includes(p.name)).map((p) => task((at) => actionTemplate(t.id, "done", p, at)).id))
+        finish(toast, action, () => undone(t, people[0]))
       },
+      undone,
       comment: (t, text, by) => {
         task((at) => commentTemplate(t.id, text, anyone(by), at))
         say("Added, thank you!")
@@ -673,7 +709,7 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
       contribution: (title, picked, people, minutes) => {
         const time = minutes ? (minutes >= 60 ? ` (${+(minutes / 60).toFixed(1)} h)` : ` (${Math.round(minutes)} min)`) : ""
         const id = picked ? picked.id : task((at) => taskTemplate(`${title.trim()}${time}`, people[0], at)).id
-        for (const p of people) task((at) => actionTemplate(id, "done", p, at))
+        tellSite(people.map((p) => task((at) => actionTemplate(id, "done", p, at)).id))
         finish("Recorded. Thank you for contributing!")
       },
       checkIn: (person, toast) => {
@@ -899,28 +935,49 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
                 </form>
               </li>
             )}
-            {data.todos.map((t) => (
-              // Just added, the server hasn't answered yet (a moment): shown, not actionable.
-              <li key={t.id} className="flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2">
+            {/* Done ones keep their place until the end of the day: a mistake can be undone. */}
+            {orderTodos([...data.todos, ...data.doneToday], isMineTask).map((t) => (
+              <li key={t.id} id={`todo-${t.id}`} className="flex min-h-[60px] items-center gap-4 border-t border-[#EFE2D8] py-2">
                 <button
                   type="button"
                   disabled={!canAct}
-                  onClick={() => (meAsPerson ? markMine(t) : setSheet({ kind: "done", task: t }))}
-                  aria-label={`Mark “${t.title}” as done`}
-                  className="h-9 w-9 shrink-0 rounded-lg border-[2.5px] border-[#8A857D] disabled:opacity-40"
-                />
-                <button type="button" onClick={() => setSheet({ kind: "todo", id: t.id })} className="min-w-0 flex-1 text-left">
-                  <span className="block text-lg hover:underline">{t.title}</span>
-                  {!!t.comments?.length && <span className="block text-sm font-semibold text-[#B83300]">More info · {plural(t.comments.length, "comment")}</span>}
+                  onClick={() => (t.done ? hub.undone(t, meAsPerson) : meAsPerson ? markMine(t) : setSheet({ kind: "done", task: t }))}
+                  aria-label={t.done ? `Mark “${t.title}” as not done` : `Mark “${t.title}” as done`}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[2.5px] text-xl font-bold leading-none ${t.done ? "border-[#1E6B45] bg-[#1E6B45] text-white" : "border-[#8A857D]"} disabled:opacity-40`}
+                >
+                  {t.done && <span aria-hidden="true">✓</span>}
                 </button>
-                {t.assignee ? (
-                  <span className="shrink-0 text-sm text-[#60514F]">{isMineTask(t) ? "You're on it" : `${t.assignee} is on it`}</span>
-                ) : (
-                  canAct && (
-                    <button type="button" onClick={() => (meAsPerson ? hub.claim(t, meAsPerson) : setSheet({ kind: "claim", task: t }))} className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold">
-                      I&apos;ll do it
-                    </button>
-                  )
+                <div className="min-w-0 flex-1">
+                  <button type="button" onClick={() => setSheet({ kind: "todo", id: t.id })} className="block w-full text-left">
+                    <span className={`block break-words text-lg hover:underline ${t.done ? "text-[#60514F] line-through" : ""}`}>{t.title}</span>
+                    {!!t.comments?.length && <span className="block text-sm font-semibold text-[#B83300]">More info · {plural(t.comments.length, "comment")}</span>}
+                  </button>
+                  {t.done ? (
+                    <span className="block text-sm text-[#1E5E3E]">Done{t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}</span>
+                  ) : (
+                    t.assignee && (
+                      <span className="block text-sm text-[#60514F]">
+                        {isMineTask(t) ? "You're on it" : `${t.assignee} is on it`}
+                        {mode === "tablet" && canAct && (
+                          <>
+                            {" · "}
+                            <button type="button" onClick={() => hub.unclaim(t)} aria-label={`Undo: ${t.assignee} isn't on “${t.title}”`} className="py-1 font-semibold underline">
+                              Undo
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    )
+                  )}
+                </div>
+                {canAct && (
+                  <button
+                    type="button"
+                    onClick={() => (t.done ? hub.undone(t, meAsPerson) : isMineTask(t) ? hub.unclaim(t, meAsPerson) : meAsPerson ? hub.claim(t, meAsPerson) : setSheet({ kind: "claim", task: t }))}
+                    className="h-10 shrink-0 rounded-xl border-2 border-[#EFE2D8] px-3 text-sm font-semibold"
+                  >
+                    {t.done || isMineTask(t) ? "Undo" : t.assignee ? "Take over" : "I'll do it"}
+                  </button>
                 )}
               </li>
             ))}
@@ -928,15 +985,6 @@ export function HubHome({ initial, mode, embedded = false }: { initial: HubToday
           {data.doneToday.length > 0 && (
             <p className="border-t border-[#EFE2D8] pt-3 text-[#1E5E3E]">
               <strong>{plural(data.doneToday.length, "thing")} done today</strong>
-              {data.doneToday.map((t) => (
-                <span key={t.id}>
-                  {" · "}
-                  <button type="button" onClick={() => setSheet({ kind: "todo", id: t.id })} className="text-left hover:underline">
-                    {t.title}
-                    {t.doneBy.length ? ` by ${andList(t.doneBy)}` : ""}
-                  </button>
-                </span>
-              ))}
             </p>
           )}
           {mode === "me" && (
@@ -1487,7 +1535,7 @@ function Sheets({
 
     case "claim":
       return (
-        <Modal eyebrow="I'll do it" title={sheet.task.title} onClose={close}>
+        <Modal eyebrow={sheet.task.assignee ? `Take over from ${sheet.task.assignee}` : "I'll do it"} title={sheet.task.title} onClose={close}>
           <h3 className="text-lg font-semibold">Who are you?</h3>
           <PeoplePicker visitors={v} value={people} onChange={setPeople} label="People in the space today." />
           {err}

@@ -49,6 +49,8 @@ export interface HubTask {
   doneAt?: number
   /** Who did it: one name per person who marked it done. */
   doneBy: string[]
+  /** The same people, with their Discord ids when the events say. */
+  donePeople?: HubPerson[]
 }
 
 export interface HubComment {
