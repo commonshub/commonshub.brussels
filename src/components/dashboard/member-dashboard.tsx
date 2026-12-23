@@ -1,3 +1,4 @@
+import { ViewingAs } from "@/hooks/use-shown-user"
 import { HubHome } from "@/components/hub/hub-home"
 import { signedInMember } from "@/lib/hub-access"
 import { loadHubToday } from "@/lib/hub-today"
@@ -62,11 +63,12 @@ export async function MemberDashboard({ user, paid, viewAs }: { user: User; paid
   const avatar = user.avatar ? (user.avatar.startsWith("http") ? user.avatar : `https://cdn.discordapp.com/avatars/${user.discordId}/${user.avatar}.png?size=96`) : null
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10 pt-10 sm:px-6">
+      {viewAs && <ViewingAs discordId={user.discordId} username={user.username} avatar={user.avatar} />}
       {viewAs && (
         <div className="mb-6 flex items-start gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
           <Eye className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
           <p className="text-sm">
-            <span className="font-bold">Viewing as {user.username}.</span> This is their dashboard, read-only: buttons are off. The token balance in the header is still yours.{" "}
+            <span className="font-bold">Viewing as {user.username}.</span> This is their dashboard, with their account and balance in the top bar. Read-only: buttons are off.{" "}
             <Link href="/" className="font-semibold underline">
               Back to mine
             </Link>
