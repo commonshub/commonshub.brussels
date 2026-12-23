@@ -47,6 +47,15 @@ describe("a member's plan on the dashboard", () => {
     expect(planFor({ email: "miriam@discord.example" }, dir, [paying])?.amount).toBe(10)
   })
 
+  test("found through the Discord account on their Odoo contact, whatever address they pay with", () => {
+    process.env.EMAIL_HASH_SALT = "test-salt"
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plan-"))
+    fs.writeFileSync(path.join(dir, "members.json"), JSON.stringify({ members: [member({ accounts: { emailHash: "z".repeat(64), discord: "123456" }, source: "odoo", interval: "year", amount: { value: 100, decimals: 2, currency: "EUR" } })] }))
+    expect(planFor({ discordId: "123456" }, dir)?.amount).toBe(100)
+    expect(planFor({ discordId: "654321" }, dir)).toBeNull()
+    expect(planFor({}, dir)).toBeNull()
+  })
+
   test("only a monthly card plan of an individual changes here; yearly ones at renewal", () => {
     expect(planOf(member({})).canChange).toBe(true)
     expect(planOf(member({ interval: "year", plan: "yearly", amount: { value: 100, decimals: 2, currency: "EUR" } })).canChange).toBe(false)
