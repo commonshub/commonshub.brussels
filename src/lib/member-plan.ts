@@ -111,10 +111,12 @@ export const subPrefix = (id: string) => id.replace(/(\.{3}|…)$/, "")
 /** `subscriptions`: Stripe subscriptions they paid from the dashboard (members.json ids are their beginnings). */
 function entryFor(user: { discordId?: string | null; email?: string | null }, linked: string[], dir?: string, subscriptions: string[] = []): Member | null {
   const ids = [memberIdOf(user), ...linked].filter((id): id is string => !!id)
-  const members = ids.length || subscriptions.length ? readMembers(dir) : null
+  const members = ids.length || subscriptions.length || user.discordId ? readMembers(dir) : null
   if (!members) return null
   const entries = [
     ...ids.map((id) => memberEntry(id, members)),
+    // The Discord account on their Odoo contact, as chb passes it on.
+    ...members.filter((m) => !!user.discordId && m.accounts?.discord === user.discordId),
     ...members.filter((m) => m.source === "stripe" && subPrefix(m.id).length >= 10 && subscriptions.some((sub) => sub.startsWith(subPrefix(m.id)))),
   ].filter((m): m is Member => !!m)
   return entries.find((m) => m.status === "active" || m.status === "trialing") ?? entries[0] ?? null

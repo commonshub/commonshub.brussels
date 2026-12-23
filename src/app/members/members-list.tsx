@@ -345,7 +345,7 @@ export default function MemberListPage() {
                                 {member.isOrganization && <Building2 className="h-3.5 w-3.5 text-muted-foreground" />}
                                 {cleanName(member.organizationName || member.firstName)}
                               </span>
-                              {member.accounts.discord && (
+                              {member.accounts.discord && !/^\d+$/.test(member.accounts.discord) && (
                                 <span className="text-xs text-muted-foreground">@{member.accounts.discord}</span>
                               )}
                             </div>
